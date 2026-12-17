@@ -1,0 +1,129 @@
+package com.sakina.car
+
+import android.app.Notification
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSessionManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.view.KeyEvent
+import android.widget.Toast
+
+object MediaControl {
+    fun key(ctx: Context, code: Int) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+    fun playPause(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    fun next(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_NEXT)
+    fun previous(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+
+    data class Track(val title: String, val artist: String, val playing: Boolean)
+
+    /** Needs the user to enable Sakina Car under "Notification access". Returns null otherwise. */
+    fun current(ctx: Context): Track? = try {
+        val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        val c = msm.getActiveSessions(ComponentName(ctx, MediaListener::class.java)).firstOrNull()
+        val md = c?.metadata
+        if (c == null || md == null) null else Track(
+            md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
+            md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
+            c.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
+        )
+    } catch (e: SecurityException) { null } catch (e: Exception) { null }
+}
+
+class MediaListener : NotificationListenerService()
+
+object Launcher {
+    private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
+
+    private fun start(ctx: Context, i: Intent): Boolean = try {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i); true
+    } catch (e: Exception) { false }
+
+    fun navigate(ctx: Context, address: String, app: String) {
+        if (address.isBlank()) { toast(ctx, "الوجهة غير محفوظة — أضفها من الإعدادات"); return }
+        val q = Uri.encode(address)
+        val ok = if (app == "waze")
+            start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("waze://?q=$q&navigate=yes")))
+        else
+            start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q")).setPackage("com.google.android.apps.maps"))
+        if (!ok) toast(ctx, "تطبيق الملاحة غير مثبت")
+    }
+
+    fun searchMaps(ctx: Context, query: String) {
+        if (query.isBlank()) { openMaps(ctx); return }
+        if (!start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(query)}")).setPackage("com.google.android.apps.maps")))
+            toast(ctx, "خرائط قوقل غير مثبتة")
+    }
+
+    fun openMaps(ctx: Context) {
+        val i = ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+        if (i == null || !start(ctx, i)) toast(ctx, "خرائط قوقل غير مثبتة")
+    }
+
+    fun openWaze(ctx: Context) {
+        val i = ctx.packageManager.getLaunchIntentForPackage("com.waze")
+        if (i == null || !start(ctx, i)) toast(ctx, "Waze غير مثبت")
+    }
+
+    fun openPackage(ctx: Context, pkg: String): Boolean {
+        val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        return start(ctx, i)
+    }
+
+    fun dialer(ctx: Context) { if (!start(ctx, Intent(Intent.ACTION_DIAL))) toast(ctx, "تطبيق الاتصال غير متوفر") }
+
+    fun assistant(ctx: Context) {
+        if (!start(ctx, Intent(Intent.ACTION_VOICE_COMMAND))) toast(ctx, "المساعد الصوتي غير متوفر")
+    }
+
+    fun music(ctx: Context) {
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+        if (!start(ctx, i)) toast(ctx, "لا يوجد تطبيق موسيقى")
+    }
+
+    /** "Car play": send the saved destination to the phone (iPhone or Android) through any share target. */
+    fun shareDestination(ctx: Context, label: String, address: String) {
+        if (address.isBlank()) { toast(ctx, "لا توجد وجهة محفوظة للإرسال"); return }
+        val link = "https://maps.google.com/?q=" + Uri.encode(address)
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "$label\n$link")
+        start(ctx, Intent.createChooser(send, "أرسل الوجهة إلى جوالك"))
+    }
+
+    fun canDrawOverlays(ctx: Context) = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx)
+
+    fun requestOverlay(ctx: Context) {
+        start(ctx, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+    }
+
+    fun openNotificationAccess(ctx: Context) {
+        start(ctx, Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+    }
+
+    fun bondedObdDevices(ctx: Context): List<Pair<String, String>> = try {
+        val mgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        @Suppress("MissingPermission")
+        mgr.adapter?.bondedDevices?.map { (it.name ?: "جهاز") to it.address } ?: emptyList()
+    } catch (e: SecurityException) { emptyList() }
+}
+
+/** Opens the app when the tablet boots, when the car's power starts charging it, or when the OBD adapter connects. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val sp = ctx.getSharedPreferences("sakina", Context.MODE_PRIVATE)
+        if (!sp.getBoolean("autoStart", false)) return
+        val launch = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        try { ctx.startActivity(launch) } catch (_: Exception) { /* needs "display over other apps" permission */ }
+    }
+}
