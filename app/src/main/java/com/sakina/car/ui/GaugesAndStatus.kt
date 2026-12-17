@@ -106,7 +106,7 @@ fun StatusScreen(vm: SakinaViewModel, back: () -> Unit) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("القراءات المباشرة", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 data class T(val l: String, val v: String, val u: String, val i: ImageVector)
-                fun group(title: String, tiles: List<T>) {
+                @Composable fun group(title: String, tiles: List<T>) {
                     Text(title, color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                     tiles.chunked(6).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
