@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,15 +51,16 @@ private fun fracOf(marks: List<Int>, x: Float): Float {
     return (i + (x - marks[i]) / (marks[i + 1] - marks[i])) / n
 }
 
-private fun DrawScope.text(t: String, x: Float, y: Float, sizePx: Float, color: Color, bold: Boolean = false, align: android.graphics.Paint.Align = android.graphics.Paint.Align.CENTER) {
-    val paint = android.graphics.Paint().apply {
-        isAntiAlias = true; textSize = sizePx; this.color = color.toArgb(); textAlign = align
-        typeface = if (bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-    }
+private val sharedPaint = android.graphics.Paint().apply { isAntiAlias = true }
+
+internal fun DrawScope.text(t: String, x: Float, y: Float, sizePx: Float, color: Color, bold: Boolean = false, align: android.graphics.Paint.Align = android.graphics.Paint.Align.CENTER) {
+    val paint = sharedPaint
+    paint.textSize = sizePx; paint.color = color.toArgb(); paint.textAlign = align
+    paint.typeface = if (bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
     drawContext.canvas.nativeCanvas.drawText(t, x, y, paint)
 }
 
-private fun DrawScope.pt(c: Offset, deg: Float, r: Float) =
+internal fun DrawScope.pt(c: Offset, deg: Float, r: Float) =
     Offset(c.x + r * cos(Math.toRadians(deg.toDouble())).toFloat(), c.y + r * sin(Math.toRadians(deg.toDouble())).toFloat())
 
 /**
@@ -83,13 +86,15 @@ fun rememberSmooth(target: Float, tau: Float = 0.085f): State<Float> {
 }
 
 private fun DrawScope.band(c: Offset, k: Float, p: Palette, isFuel: Boolean, bandFrac: Float, bandText: String, bandColor: Color) {
-    val bandTL = Offset(c.x - 186f * k, c.y - 186f * k); val bandSize = Size(372f * k, 372f * k)
-    drawArc(Color.White.copy(alpha = 0.14f), 113f, -46f, false, bandTL, bandSize, style = Stroke(6f * k, cap = StrokeCap.Round))
-    drawArc(bandColor, 113f, -46f * bandFrac.coerceIn(0.01f, 1f), false, bandTL, bandSize, style = Stroke(6f * k, cap = StrokeCap.Round))
-    val e = pt(c, 119f, 204f * k); val f = pt(c, 61f, 204f * k)
-    text(if (isFuel) "E" else "C", e.x, e.y + 9f * k, 25f * k, p.text)
-    text(if (isFuel) "F" else "H", f.x, f.y + 9f * k, 25f * k, p.text)
-    text(bandText, c.x + 30f * k, c.y + 188f * k, 27f * k, p.text)
+    // sits low in the open gap at the bottom of the dial, close to the rim, with E/F (C/H) under the two ends
+    val r = 232f * k
+    val tl = Offset(c.x - r, c.y - r); val sz = Size(r * 2, r * 2)
+    drawArc(Color.White.copy(alpha = 0.16f), 120f, -60f, false, tl, sz, style = Stroke(7f * k, cap = StrokeCap.Round))
+    drawArc(bandColor, 120f, -60f * bandFrac.coerceIn(0.01f, 1f), false, tl, sz, style = Stroke(7f * k, cap = StrokeCap.Round))
+    val e = pt(c, 120f, r); val f = pt(c, 60f, r)
+    text(if (isFuel) "E" else "C", e.x - 4f * k, e.y + 32f * k, 24f * k, p.text)
+    text(if (isFuel) "F" else "H", f.x + 4f * k, f.y + 32f * k, 24f * k, p.text)
+    text(bandText, c.x, c.y + 207f * k, 27f * k, p.text)
 }
 
 /** Style 1 (classic): silver rim, glowing ring, thick needle. */
@@ -244,7 +249,9 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
     val trips by vm.trips.collectAsState()
     val beltPhase by vm.beltPhase.collectAsState()
     val modeEvent by vm.modeEvent.collectAsState()
-    val style = cfg.gaugeStyle.coerceIn(0, 2)
+    val count = GAUGE_STYLE_NAMES.size
+    val style = cfg.gaugeStyle.coerceIn(0, count - 1)
+    var picker by remember { mutableStateOf(false) }
 
     // needles sweep to the end and back when the drive mode changes
     val sweep = remember { Animatable(0f) }
@@ -259,24 +266,56 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
     // smooth + quick: the needle chases the newest reading on every screen frame
     val speedS = rememberSmooth(fracOf(SPEED_MARKS, s.speedKmh.toFloat()), 0.09f)
     val rpmS = rememberSmooth(fracOf(RPM_MARKS, s.rpm / 1000f), 0.06f)
+    val speedL = rememberSmooth(s.speedKmh / 260f, 0.09f)
+    val rpmL = rememberSmooth(s.rpm / 8000f, 0.06f)
     val speedF: () -> Float = { if (sweeping) sweep.value else speedS.value }
     val rpmF: () -> Float = { if (sweeping) sweep.value else rpmS.value }
+    val speedLF: () -> Float = { if (sweeping) sweep.value else speedL.value }
+    val rpmLF: () -> Float = { if (sweeping) sweep.value else rpmL.value }
     val overLimit = cfg.speedLimit > 0 && s.speedKmh > cfg.speedLimit
+    val signLimit = if (cfg.speedLimit > 0) cfg.speedLimit else 120
     val fuel = s.fuelPct
     val cool = s.coolantC
     val fuelColor = if ((fuel ?: 100) < cfg.lowFuelPct) p.warn else p.accent2
     val coolColor = if ((cool ?: 0) >= cfg.maxCoolantC) p.bad else p.accent2
 
+    val msgSlot: @Composable (Modifier, Boolean) -> Unit = { m, compact ->
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            ClusterMessageBox(vm, s, cfg, beltPhase, m, compact)
+        }
+    }
+    val gd = GaugeData(
+        sp = speedLF, rp = rpmLF, speed = s.speedKmh, rpm = s.rpm, fuel = fuel, cool = cool,
+        over = overLimit, fuelColor = fuelColor, coolColor = coolColor, ring = if (overLimit) p.bad else p.accent2
+    )
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 ScreenHeader("العداد", back) {
-                    listOf("كلاسيك", "نيون", "رياضي").forEachIndexed { i, n -> StyleChip(n, i == style) { vm.update { c -> c.copy(gaugeStyle = i) } } }
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(p.panel).border(1.dp, p.border, CircleShape)
+                        .clickable { vm.update { c -> c.copy(gaugeStyle = (style + 1) % count) } }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ChevronLeft, null, tint = p.text)
+                    }
+                    Chip(GAUGE_STYLE_NAMES[style], Icons.Rounded.Palette, p.accent, bold = "${style + 1}/$count", onClick = { picker = !picker })
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(p.panel).border(1.dp, p.border, CircleShape)
+                        .clickable { vm.update { c -> c.copy(gaugeStyle = (style - 1 + count) % count) } }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ChevronRight, null, tint = p.text)
+                    }
+                }
+            }
+            if (picker) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GAUGE_STYLE_NAMES.forEachIndexed { i, n ->
+                        StyleChip("${i + 1}. $n", i == style) { vm.update { c -> c.copy(gaugeStyle = i) } }
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF04070C)).border(1.dp, p.border, RoundedCornerShape(30.dp))) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (style == 2) {
+                    if (style >= 3) {
+                        ExtraGauge(style, gd, msgSlot)
+                    } else if (style == 2) {
                         // ---- sport layout: shift-light strip on top, fuel | huge speed | coolant below
                         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             RpmStrip(rpmF, s.rpm, Modifier.fillMaxWidth().height(74.dp))
@@ -286,9 +325,7 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                                     Text(s.speedKmh.toString(), color = if (overLimit) p.bad else p.text, fontSize = (maxHeight.value * 0.30f).sp, fontWeight = FontWeight.Black)
                                     Text("km/h   ·   ${s.rpm} rpm", color = p.textDim, fontSize = 20.sp)
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        ClusterMessageBox(vm, s, cfg, beltPhase, Modifier.fillMaxWidth(0.8f).height(maxHeight * 0.28f))
-                                    }
+                                    msgSlot(Modifier.fillMaxWidth(0.8f).height(maxHeight * 0.28f), false)
                                 }
                                 MiniArc(mini, ((cool ?: 50) - 50) / 70f, cool?.let { "$it°" } ?: "--", "الحرارة", coolColor)
                             }
@@ -318,40 +355,57 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
                         }
                     }
                 }
+                // round sign: blinks fast for 6 seconds at the limit, then stays until the speed drops below it
+                SpeedSign(s.speedKmh, signLimit, Modifier.align(Alignment.TopEnd).padding(16.dp))
             }
         }
     }
 }
 
 
-/** The framed message area (belt / overheating / fault / service due / fuel / cruise). */
+/** The framed message area (belt / overheating / fault / service due / fuel / cruise). [compact] = one slim row. */
 @Composable
-fun ClusterMessageBox(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, beltPhase: Int, modifier: Modifier) {
+fun ClusterMessageBox(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, beltPhase: Int, modifier: Modifier, compact: Boolean = false) {
     val p = LocalPalette.current
     val oilLeft = vm.oilLeftKm(); val gearLeft = vm.gearOilLeftKm()
     val hot = (s.coolantC ?: 0) >= cfg.maxCoolantC
     val lowFuel = (s.fuelPct ?: 100) <= cfg.lowFuelPct
-        Column(
-        modifier.padding(vertical = 8.dp)
-            .border(1.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(2.dp)).padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-    ) {
-        val fault = faultSystems(s.dtcs).firstOrNull()
-        val (title, sub, col) = when {
-            beltPhase > 0 -> Triple("اربط حزام الأمان", "يوجد راكب بدون حزام", p.bad)
-            hot -> Triple("حرارة المحرك مرتفعة جدًا", "توقّف في مكان آمن وأطفئ المحرك", p.bad)
-            fault != null -> Triple("عطل في ${fault.ar}", s.dtcs.first { it.system == fault }.titleAr, faultColor(fault))
-            oilLeft <= 0 -> Triple("حان موعد غيار زيت المحرك", null, p.warn)
-            gearLeft <= 0 -> Triple("حان موعد غيار زيت القير", null, p.warn)
-            lowFuel -> Triple("مستوى الوقود منخفض", "قم بالتزود بالوقود", p.warn)
-            s.cruise?.active == true -> Triple("مثبّت السرعة", "${s.cruise?.setSpeed ?: "--"} km/h", p.good)
-            else -> Triple("مستوى الوقود", s.fuelPct?.let { "الوقود $it٪ · المدى ${it * 545 / 100} كم" }, p.accent2)
+    val fault = faultSystems(s.dtcs).firstOrNull()
+    val (title, sub, col) = when {
+        beltPhase > 0 -> Triple("اربط حزام الأمان", "يوجد راكب بدون حزام", p.bad)
+        hot -> Triple("حرارة المحرك مرتفعة جدًا", "توقّف في مكان آمن وأطفئ المحرك", p.bad)
+        fault != null -> Triple("عطل في ${fault.ar}", s.dtcs.first { it.system == fault }.titleAr, faultColor(fault))
+        oilLeft <= 0 -> Triple("حان موعد غيار زيت المحرك", null, p.warn)
+        gearLeft <= 0 -> Triple("حان موعد غيار زيت القير", null, p.warn)
+        lowFuel -> Triple("مستوى الوقود منخفض", "قم بالتزود بالوقود", p.warn)
+        s.cruise?.active == true -> Triple("مثبّت السرعة", "${s.cruise?.setSpeed ?: "--"} km/h", p.good)
+        else -> Triple("مستوى الوقود", s.fuelPct?.let { "الوقود $it٪ · المدى ${it * 545 / 100} كم" }, p.accent2)
+    }
+    val icon = if (fault == null && !hot && beltPhase == 0) Icons.Rounded.LocalGasStation else Icons.Rounded.Warning
+    val frame = RoundedCornerShape(4.dp)
+    if (compact) {
+        Row(
+            modifier.border(1.dp, p.accent.copy(alpha = 0.4f), frame).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+        ) {
+            Icon(icon, null, tint = col, modifier = Modifier.size(30.dp))
+            Column(verticalArrangement = Arrangement.Center) {
+                Text(title, color = col, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (sub != null) Text(sub, color = p.text.copy(alpha = 0.9f), fontSize = 11.sp, maxLines = 1)
+            }
         }
-        Icon(Icons.Rounded.LocalGasStation.takeIf { fault == null && !hot && beltPhase == 0 } ?: Icons.Rounded.Warning, null, tint = col, modifier = Modifier.size(44.dp))
-        Text(title, color = col, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        if (sub != null) Text(sub, color = p.text.copy(alpha = 0.9f), fontSize = 13.sp, textAlign = TextAlign.Center)
+    } else {
+        Column(
+            modifier.padding(vertical = 8.dp).border(1.dp, p.accent.copy(alpha = 0.4f), frame).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, null, tint = col, modifier = Modifier.size(44.dp))
+            Text(title, color = col, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            if (sub != null) Text(sub, color = p.text.copy(alpha = 0.9f), fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
     }
 }
+
 /** Middle panel: warning lights on top, a message area, and the ambient temperature | gear | Trip A strip. */
 @Composable
 private fun ClusterCenter(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, tripA: Double, beltPhase: Int, modifier: Modifier) {

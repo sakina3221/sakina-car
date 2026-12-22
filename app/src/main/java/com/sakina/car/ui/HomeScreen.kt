@@ -116,12 +116,16 @@ fun CarCard(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, trip: Doubl
     val beltPhase by vm.beltPhase.collectAsState()
 
     Panel(modifier, shape = RoundedCornerShape(28.dp)) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
+        // short, wide screens (12.3" cluster-style panels): drop the tiles so the car photo keeps its room
+        val compact = maxHeight < 430.dp
+        val tiny = maxHeight < 300.dp
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(p.bgGlow.copy(alpha = 0.55f), Color.Transparent))))
-        Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().padding(if (compact) 14.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
             // header: name + faults status
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(cfg.carName, color = p.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text(cfg.carName, color = p.text, fontSize = if (compact) 24.sp else 32.sp, fontWeight = FontWeight.Bold)
                     Text(if (s.connected) "البيانات مباشرة من السيارة" else "بانتظار الاتصال بقطعة OBD", color = p.textDim, fontSize = 13.sp)
                 }
                 val bad = s.milOn || s.dtcs.isNotEmpty()
@@ -136,17 +140,18 @@ fun CarCard(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, trip: Doubl
             }
 
             // car-system indicators (gear, cruise, lane, drive mode, hybrid)
-            Indicators(vm, s, cfg)
+            if (!tiny) Indicators(vm, s, cfg)
 
             // photo / seatbelts
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().heightIn(min = 90.dp), contentAlignment = Alignment.Center) {
                 CarPhoto(cfg.photoUri) { vm.update { c -> c.copy(photoUri = it) } }
+                SpeedSign(s.speedKmh, if (cfg.speedLimit > 0) cfg.speedLimit else 120, Modifier.align(Alignment.TopEnd).padding(10.dp), if (compact) 76.dp else 100.dp)
                 s.seats?.let { SeatRow(it, beltPhase, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) }
                 s.hybrid?.let { HybridCard(it, Modifier.align(Alignment.TopStart).padding(10.dp)) }
             }
 
             // live tiles
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("السرعة", "${s.speedKmh}", "كم/س", Icons.Rounded.Speed, s.speedKmh / 240f, p.accent, Modifier.weight(1f))
                 StatTile("حرارة المحرك", s.coolantC?.toString() ?: "--", "°م", Icons.Rounded.Thermostat,
                     s.coolantC?.let { (it - 60) / 60f }, if ((s.coolantC ?: 0) >= cfg.maxCoolantC) p.bad else p.good, Modifier.weight(1f))
@@ -155,6 +160,7 @@ fun CarCard(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, trip: Doubl
                 StatTile("Trip A", "%.1f".format(trip), "كم", Icons.Rounded.Timeline, null, p.accent, Modifier.weight(1f))
             }
         }
+      }
     }
 }
 
@@ -198,14 +204,13 @@ fun CarPhoto(uri: String, onPicked: (String) -> Unit) {
             onPicked(u.toString())
         }
     }
-    val bmp = remember(uri) {
-        if (uri.isBlank()) null else runCatching {
-            ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
-        }.getOrNull()
+    val bmp by produceState<android.graphics.Bitmap?>(null, uri) {
+        value = if (uri.isBlank()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadCarBitmap(ctx, uri) }
     }
     val shape = RoundedCornerShape(20.dp)
-    if (bmp != null) {
-        Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize().clip(shape).clickable { picker.launch(arrayOf("image/*")) }, contentScale = ContentScale.Fit)
+    val shown = bmp
+    if (shown != null) {
+        Image(shown.asImageBitmap(), null, Modifier.fillMaxSize().clip(shape).clickable { picker.launch(arrayOf("image/*")) }, contentScale = ContentScale.Fit)
     } else {
         Box(Modifier.fillMaxSize().clip(shape).border(1.5.dp, p.border, shape).clickable { picker.launch(arrayOf("image/*")) }, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -216,6 +221,34 @@ fun CarPhoto(uri: String, onPicked: (String) -> Unit) {
         }
     }
 }
+
+
+/** Decodes the picked photo at a screen-friendly size (max 1800 px side) and applies its EXIF rotation. Never throws. */
+fun loadCarBitmap(ctx: android.content.Context, uri: String): android.graphics.Bitmap? = try {
+    val u = Uri.parse(uri)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (bounds.outWidth / sample > 1800 || bounds.outHeight / sample > 1800) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    var bm = ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    val orient = try {
+        ctx.contentResolver.openInputStream(u)?.use {
+            android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+        } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+    } catch (_: Throwable) { android.media.ExifInterface.ORIENTATION_NORMAL }
+    val deg = when (orient) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    if (bm != null && deg != 0f) {
+        val m = android.graphics.Matrix().apply { postRotate(deg) }
+        bm = android.graphics.Bitmap.createBitmap(bm, 0, 0, bm.width, bm.height, m, true)
+    }
+    bm
+} catch (_: Throwable) { null }
 
 /** One icon per seat. Unbuckled + moving => the icon blinks slowly, then fast. */
 @Composable

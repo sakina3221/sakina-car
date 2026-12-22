@@ -73,6 +73,45 @@ fun TextRow(label: String, value: String, hint: String = "", onChange: (String) 
     }
 }
 
+/** A number box with its own "حفظ" button (so typing never fights with the live value). */
+@Composable
+fun NumberEditRow(label: String, current: String, unit: String, hint: String = "", onSave: (Double) -> Unit) {
+    val p = LocalPalette.current
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(current) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = p.textDim, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(p.panelAlt).border(1.dp, p.border, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicTextField(text, { text = it.take(10) }, Modifier.weight(1f), singleLine = true,
+                    textStyle = TextStyle(color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Medium), cursorBrush = SolidColor(p.accent),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    decorationBox = { inner -> if (text.isEmpty()) Text(hint, color = p.textDim, fontSize = 16.sp); inner() })
+                Text(unit, color = p.textDim, fontSize = 13.sp)
+            }
+            Chip("حفظ", Icons.Rounded.Check, p.good, onClick = {
+                val n = parseNumber(text)
+                if (n == null) Toast.makeText(ctx, "اكتب رقم صحيح", Toast.LENGTH_SHORT).show()
+                else { onSave(n); Toast.makeText(ctx, "تم الحفظ", Toast.LENGTH_SHORT).show() }
+            })
+        }
+    }
+}
+
+/** Accepts Arabic-Indic digits and the Arabic decimal comma too. */
+fun parseNumber(raw: String): Double? {
+    val t = buildString {
+        for (ch in raw.trim()) when (ch) {
+            in '\u0660'..'\u0669' -> append('0' + (ch - '\u0660'))
+            in '\u06F0'..'\u06F9' -> append('0' + (ch - '\u06F0'))
+            ',', '\u066B', '\u060C' -> append('.')
+            else -> append(ch)
+        }
+    }
+    return t.toDoubleOrNull()?.takeIf { it >= 0.0 && it.isFinite() }
+}
+
 @Composable
 fun <T> ChoiceRow(label: String, options: List<Pair<String, T>>, selected: T, onPick: (T) -> Unit) {
     val p = LocalPalette.current
@@ -178,6 +217,33 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
 
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("الأصوات")
+                SwitchRow("دعاء السفر", "يشتغل الدعاء تلقائيًا عند تشغيل السيارة", cfg.duaOn) { v -> vm.update { it.copy(duaOn = v) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("تجربة الدعاء", Icons.Rounded.PlayArrow, p.accent, onClick = { com.sakina.car.Sounds.dua(ctx) })
+                    Chip("إيقاف", Icons.Rounded.Stop, p.textDim, onClick = { com.sakina.car.Sounds.stopDua() })
+                }
+                SwitchRow("جرس التحذير 120", "يطلع صوت جرس لما توصل السرعة 120 كم/س", cfg.bellOn) { v -> vm.update { it.copy(bellOn = v) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("تجربة الجرس", Icons.Rounded.NotificationsActive, p.accent, onClick = { com.sakina.car.Sounds.bell(ctx) })
+                }
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("العداد والصيانة (عدّل الأرقام واضغط حفظ)")
+                val trips = vm.trips.value
+                NumberEditRow("عداد المسافة الكلي", trips.odo.toInt().toString(), "كم", "مثال: 86000") { v -> vm.setOdometer(v.toInt().coerceIn(0, 9_999_999)) }
+                NumberEditRow("Trip A", "%.1f".format(java.util.Locale.US, trips.a), "كم", "0") { v -> vm.setTrip('A', v) }
+                NumberEditRow("Trip B", "%.1f".format(java.util.Locale.US, trips.b), "كم", "0") { v -> vm.setTrip('B', v) }
+                NumberEditRow("المتبقي لتغيير زيت المحرك (التغيير كل ${cfg.oilInterval} كم)", vm.oilLeftKm().toInt().coerceAtLeast(0).toString(), "كم", "مثال: 3000") { v -> vm.setOilLeft(v.toInt().coerceIn(0, 999_999)) }
+                NumberEditRow("المتبقي لتغيير زيت القير (التغيير كل ${cfg.gearOilInterval} كم)", vm.gearOilLeftKm().toInt().coerceAtLeast(0).toString(), "كم", "مثال: 25000") { v -> vm.setGearOilLeft(v.toInt().coerceIn(0, 999_999)) }
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("الوجهات والملاحة")
                 ChoiceRow("تطبيق الملاحة", listOf("خرائط قوقل" to "google", "Waze" to "waze"), cfg.navApp) { v -> vm.update { it.copy(navApp = v) } }
                 TextRow("اسم وجهة 1", cfg.homeLabel) { v -> vm.update { it.copy(homeLabel = v) } }
@@ -185,7 +251,6 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
                 TextRow("اسم وجهة 2", cfg.workLabel) { v -> vm.update { it.copy(workLabel = v) } }
                 TextRow("عنوان وجهة 2", cfg.workAddr, "مثال: طريق الملك فهد، الرياض") { v -> vm.update { it.copy(workAddr = v) } }
                 TextRow("تطبيق كاميرا 360 (اسم الحزمة)", cfg.cameraPackage, "مثال: com.vendor.avm") { v -> vm.update { it.copy(cameraPackage = v.trim()) } }
-                TextRow("قراءة عداد المسافة الحالية (كم)", vm.trips.value.odo.toInt().toString(), "18240") { v -> vm.setOdometer(v.filter(Char::isDigit).take(7).toIntOrNull() ?: 0) }
             }
         }
 

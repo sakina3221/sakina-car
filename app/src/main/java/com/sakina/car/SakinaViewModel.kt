@@ -124,7 +124,27 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         _trips.value = _trips.value.let { if (which == 'A') it.copy(a = 0.0) else it.copy(b = 0.0) }
         persistTrips()
     }
-    fun setOdometer(km: Int) { _trips.value = _trips.value.copy(odo = km.toDouble()); persistTrips() }
+    fun setOdometer(km: Int) {
+        _trips.value = _trips.value.copy(odo = km.toDouble())
+        persistTrips()
+        settings.update { it.copy(odoBase = 0) }
+    }
+    /** Typed by the driver: Trip A / Trip B distance in km. */
+    fun setTrip(which: Char, km: Double) {
+        val v = km.coerceIn(0.0, 99999.0)
+        _trips.value = _trips.value.let { if (which == 'A') it.copy(a = v) else it.copy(b = v) }
+        persistTrips()
+    }
+    /** Typed by the driver: how many km are left until the engine-oil change. */
+    fun setOilLeft(km: Int) {
+        persistTrips()
+        settings.update { it.copy(oilLastKm = (_trips.value.odo - (it.oilInterval - km)).toFloat()) }
+    }
+    /** Typed by the driver: how many km are left until the gear-oil change. */
+    fun setGearOilLeft(km: Int) {
+        persistTrips()
+        settings.update { it.copy(gearOilLastKm = (_trips.value.odo - (it.gearOilInterval - km)).toFloat()) }
+    }
     fun oilChanged() { persistTrips(); settings.update { it.copy(oilLastKm = _trips.value.odo.toFloat()) } }
     fun gearOilChanged() { persistTrips(); settings.update { it.copy(gearOilLastKm = _trips.value.odo.toFloat()) } }
 
@@ -140,8 +160,32 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         settings.update { c -> c.copy(reminders = c.reminders.map { if (it == old) Reminder(title, epochDay) else it }) }
     fun deleteReminder(r: Reminder) = settings.update { c -> c.copy(reminders = c.reminders - r) }
 
+    // ---- sounds: travel dua when the car starts, bell when the speed reaches 120
+    private var wasConnected = false
+    private var wasRunning = false
+    private var lastDuaAt = 0L
+    private var bellArmed = true
+
+    private fun evaluateSounds(s: VehicleState, cfg: SettingsData) {
+        val app = getApplication<Application>()
+        val running = s.connected && s.rpm > 300
+        val started = (s.connected && !wasConnected) || (running && !wasRunning)
+        if (started && cfg.duaOn && System.currentTimeMillis() - lastDuaAt > 120_000) {
+            lastDuaAt = System.currentTimeMillis()
+            Sounds.dua(app)
+        }
+        wasConnected = s.connected
+        if (!s.connected || s.rpm < 100) wasRunning = false else if (running) wasRunning = true
+
+        if (s.connected && s.speedKmh >= 120) {
+            if (bellArmed && cfg.bellOn) Sounds.bell(app)
+            bellArmed = false
+        } else if (s.speedKmh < 115) bellArmed = true
+    }
+
     private fun evaluate(s: VehicleState) {
         val cfg = settings.flow.value
+        evaluateSounds(s, cfg)
         if (!s.connected) return
 
         s.coolantC?.let { if (it >= cfg.maxCoolantC) raise("cool", "حرارة المحرك مرتفعة جدًا", "$it درجة. توقّف في مكان آمن وأطفئ المحرك") }
