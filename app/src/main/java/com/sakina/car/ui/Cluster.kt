@@ -313,6 +313,7 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF04070C)).border(1.dp, p.border, RoundedCornerShape(30.dp))) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val mh = maxHeight; val mw = maxWidth
                     if (style >= 3) {
                         ExtraGauge(style, gd, msgSlot)
                     } else if (style == 2) {
@@ -320,18 +321,18 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
                         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             RpmStrip(rpmF, s.rpm, Modifier.fillMaxWidth().height(74.dp))
                             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                val mini = minOf(maxHeight * 0.42f, maxWidth * 0.2f)
+                                val mini = minOf(mh * 0.42f, mw * 0.2f)
                                 MiniArc(mini, (fuel ?: 0) / 100f, fuel?.let { "$it%" } ?: "--", "الوقود", fuelColor)
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                    Text(s.speedKmh.toString(), color = if (overLimit) p.bad else p.text, fontSize = (maxHeight.value * 0.30f).sp, fontWeight = FontWeight.Black)
+                                    Text(s.speedKmh.toString(), color = if (overLimit) p.bad else p.text, fontSize = (mh.value * 0.30f).sp, fontWeight = FontWeight.Black)
                                     Text("km/h   ·   ${s.rpm} rpm", color = p.textDim, fontSize = 20.sp)
-                                    msgSlot(Modifier.fillMaxWidth(0.8f).height(maxHeight * 0.28f), false)
+                                    msgSlot(Modifier.fillMaxWidth(0.8f).height(mh * 0.28f), false)
                                 }
                                 MiniArc(mini, ((cool ?: 50) - 50) / 70f, cool?.let { "$it°" } ?: "--", "الحرارة", coolColor)
                             }
                         }
                     } else {
-                        val dial = minOf(maxHeight - 24.dp, maxWidth * 0.34f)
+                        val dial = minOf(mh - 24.dp, mw * 0.34f)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             val spdBand = fuel?.let { "${it * 545 / 100} km" } ?: "--- km"
                             val rpmBand = cool?.let { "$it°" } ?: "--"

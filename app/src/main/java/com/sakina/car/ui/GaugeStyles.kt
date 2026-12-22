@@ -171,7 +171,8 @@ private fun RingDial(dialSize: Dp, frac: () -> Float, valueText: String, unit: S
 private fun RingsStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = minOf(maxHeight - 28.dp, maxWidth * 0.36f)
+        val mh = maxHeight; val mw = maxWidth
+        val d = minOf(mh - 28.dp, mw * 0.36f)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             RingDial(d, g.sp, g.speed.toString(), "km/h", g.ring, 260f, 20f, 140f)
             Column(Modifier.width(d * 0.8f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -189,10 +190,11 @@ private fun RingsStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Uni
 private fun DigitalStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mh = maxHeight; val mw = maxWidth
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             RpmStrip(g.rp, g.rpm, Modifier.fillMaxWidth().height(64.dp))
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(g.speed.toString(), color = if (g.over) p.bad else p.text, fontSize = (maxHeight.value * 0.36f).sp, fontWeight = FontWeight.Black)
+                Text(g.speed.toString(), color = if (g.over) p.bad else p.text, fontSize = (mh.value * 0.36f).sp, fontWeight = FontWeight.Black)
                 Text("km/h   ·   ${g.rpm} rpm", color = p.textDim, fontSize = 20.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,6 +211,7 @@ private fun DigitalStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> U
 private fun HalfStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mh = maxHeight; val mw = maxWidth
         Canvas(Modifier.fillMaxSize()) {
             val rad = minOf(this.size.width * 0.34f, this.size.height * 0.66f)
             val s = rad / 300f
@@ -232,9 +235,9 @@ private fun HalfStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit
             text(g.speed.toString(), c.x, c.y + 120f * s, 120f * s, if (g.over) p.bad else p.text, bold = true)
             text("km/h   ·   ${g.rpm} rpm", c.x, c.y + 160f * s, 26f * s, p.textDim)
         }
-        msg(Modifier.align(Alignment.TopStart).padding(16.dp).width(maxWidth * 0.17f).height(maxHeight * 0.45f), false)
-        BarItem("الوقود", g.fuelText, g.fuelF, g.fuelColor, Modifier.align(Alignment.BottomStart).padding(16.dp).width(maxWidth * 0.17f))
-        BarItem("الحرارة", g.coolText, g.coolF, g.coolColor, Modifier.align(Alignment.BottomEnd).padding(16.dp).width(maxWidth * 0.17f))
+        msg(Modifier.align(Alignment.TopStart).padding(16.dp).width(mw * 0.17f).height(mh * 0.45f), false)
+        BarItem("الوقود", g.fuelText, g.fuelF, g.fuelColor, Modifier.align(Alignment.BottomStart).padding(16.dp).width(mw * 0.17f))
+        BarItem("الحرارة", g.coolText, g.coolF, g.coolColor, Modifier.align(Alignment.BottomEnd).padding(16.dp).width(mw * 0.17f))
     }
 }
 
@@ -271,6 +274,7 @@ private fun DrawScope.tape(
 private fun HudStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mh = maxHeight; val mw = maxWidth
         Canvas(Modifier.fillMaxSize()) {
             val w = this.size.width
             val h = this.size.height
@@ -290,8 +294,8 @@ private fun HudStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit)
             text("km/h", w / 2, cy + h * 0.13f + 40f, 28f, col.copy(alpha = 0.8f))
             text("${g.rpm} rpm", w / 2, cy - h * 0.25f, 30f, col.copy(alpha = 0.8f))
         }
-        msg(Modifier.align(Alignment.TopCenter).padding(top = 18.dp).width(maxWidth * 0.30f).height(66.dp), true)
-        InfoBars(g, Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp).width(maxWidth * 0.42f))
+        msg(Modifier.align(Alignment.TopCenter).padding(top = 18.dp).width(mw * 0.30f).height(66.dp), true)
+        InfoBars(g, Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp).width(mw * 0.42f))
     }
 }
 
@@ -301,7 +305,8 @@ private fun HudStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit)
 private fun BurstStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = minOf(maxHeight - 20.dp, maxWidth * 0.46f)
+        val mh = maxHeight; val mw = maxWidth
+        val d = minOf(mh - 20.dp, mw * 0.46f)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(d)) {
                 val k = this.size.minDimension / 560f
@@ -335,7 +340,8 @@ private fun BurstStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Uni
 private fun NestedStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = minOf(maxHeight - 20.dp, maxWidth * 0.46f)
+        val mh = maxHeight; val mw = maxWidth
+        val d = minOf(mh - 20.dp, mw * 0.46f)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(d)) {
                 val k = this.size.minDimension / 560f
@@ -418,7 +424,8 @@ private fun NeedleDial(
 @Composable
 private fun RetroStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = minOf(maxHeight - 24.dp, maxWidth * 0.34f)
+        val mh = maxHeight; val mw = maxWidth
+        val d = minOf(mh - 24.dp, mw * 0.34f)
         val needle = Color(0xFFFF5A36)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             NeedleDial(d, g.sp, LIN_SPEED, g.speed.toString(), "km/h", needle, g.fuelF, g.fuelColor, "E", "F", g.fuelText)
@@ -434,6 +441,7 @@ private fun RetroStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Uni
 private fun RaceStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mh = maxHeight; val mw = maxWidth
         Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Canvas(Modifier.fillMaxWidth().height(56.dp)) {
                 val n = 15
@@ -451,10 +459,10 @@ private fun RaceStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit
             }
             Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(g.speed.toString(), color = if (g.over) p.bad else p.text, fontSize = (maxHeight.value * 0.34f).sp, fontWeight = FontWeight.Black)
+                    Text(g.speed.toString(), color = if (g.over) p.bad else p.text, fontSize = (mh.value * 0.34f).sp, fontWeight = FontWeight.Black)
                     Text("km/h", color = p.textDim, fontSize = 22.sp)
                 }
-                Column(Modifier.width(maxWidth * 0.26f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.width(mw * 0.26f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(g.rpm.toString(), color = p.text, fontSize = 52.sp, fontWeight = FontWeight.Bold)
                     Text("rpm", color = p.textDim, fontSize = 18.sp)
                     BarItem("الوقود", g.fuelText, g.fuelF, g.fuelColor, Modifier.fillMaxWidth())
@@ -486,7 +494,8 @@ private fun RaceStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit
 private fun GlowStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = minOf(maxHeight - 10.dp, maxWidth * 0.46f)
+        val mh = maxHeight; val mw = maxWidth
+        val d = minOf(mh - 10.dp, mw * 0.46f)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             MiniArc(d * 0.42f, g.fuelF, g.fuelText, "الوقود", g.fuelColor)
             Box(Modifier.size(d)) {
@@ -522,7 +531,8 @@ private fun GlowStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit
 private fun TripleStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val d = minOf(maxHeight - 16.dp, maxWidth * 0.38f)
+        val mh = maxHeight; val mw = maxWidth
+        val d = minOf(mh - 16.dp, mw * 0.38f)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             NeedleDial(d * 0.78f, g.rp, LIN_RPM, g.rpm.toString(), "x1000 rpm", p.accent, null, p.accent, "", "", "")
             NeedleDial(d, g.sp, LIN_SPEED, g.speed.toString(), "km/h", p.accent2, g.fuelF, g.fuelColor, "E", "F", g.fuelText)
