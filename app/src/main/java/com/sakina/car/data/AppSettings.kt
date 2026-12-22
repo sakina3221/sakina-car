@@ -12,6 +12,9 @@ data class SettingsData(
     val autoStart: Boolean = false,
     val demoMode: Boolean = true,            // simulated data until an OBD adapter is chosen
     val obdAddress: String = "",
+    val obdName: String = "",
+    val directConnect: Boolean = true,      // keep trying to connect to the saved OBD part by itself
+    val gaugeStyle: Int = 0,                // 0 classic, 1 neon segments, 2 sport bar
     val cityId: String = "riyadh",
     val navApp: String = "google",           // google | waze
     val cameraPackage: String = "",          // package of the 360 camera app / viewer
@@ -52,6 +55,9 @@ class AppSettings(ctx: Context) {
             autoStart = sp.getBoolean("autoStart", d.autoStart),
             demoMode = sp.getBoolean("demo", d.demoMode),
             obdAddress = sp.getString("obd", "") ?: "",
+            obdName = sp.getString("obdName", "") ?: "",
+            directConnect = sp.getBoolean("direct", d.directConnect),
+            gaugeStyle = sp.getInt("gStyle", d.gaugeStyle),
             cityId = sp.getString("city", d.cityId) ?: d.cityId,
             navApp = sp.getString("navApp", d.navApp) ?: d.navApp,
             cameraPackage = sp.getString("camPkg", "") ?: "",
@@ -78,7 +84,7 @@ class AppSettings(ctx: Context) {
         sp.edit()
             .putInt("theme", s.themeIndex).putString("carName", s.carName).putInt("speedLimit", s.speedLimit)
             .putBoolean("autoStart", s.autoStart).putBoolean("demo", s.demoMode)
-            .putString("obd", s.obdAddress).putString("city", s.cityId).putString("navApp", s.navApp)
+            .putString("obd", s.obdAddress).putString("obdName", s.obdName).putBoolean("direct", s.directConnect).putInt("gStyle", s.gaugeStyle).putString("city", s.cityId).putString("navApp", s.navApp)
             .putString("camPkg", s.cameraPackage).putString("photo", s.photoUri)
             .putString("homeL", s.homeLabel).putString("homeA", s.homeAddr)
             .putString("workL", s.workLabel).putString("workA", s.workAddr)

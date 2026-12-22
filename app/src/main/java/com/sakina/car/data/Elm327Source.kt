@@ -13,8 +13,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.io.OutputStream
 import java.util.UUID
+
+/** What the Settings screen shows about the connection attempt. */
+object ObdStatus { val text = MutableStateFlow("") }
 
 /**
  * Reads the car through a Bluetooth ELM327 OBD-II adapter (classic SPP profile).
@@ -25,7 +30,8 @@ import java.util.UUID
 class Elm327Source(
     private val ctx: Context,
     private val address: String,
-    private val extended: ExtendedPids? = null
+    private val extended: ExtendedPids? = null,
+    private val retry: Boolean = true
 ) : VehicleSource {
 
     private val _state = MutableStateFlow(VehicleState())
@@ -33,6 +39,11 @@ class Elm327Source(
 
     private var job: Job? = null
     private var socket: BluetoothSocket? = null
+    private var netSocket: Socket? = null
+    private var fastOk = true
+    private var fastEver = false
+    private var fastFail = 0
+    private var bondAsked = false
     private var input: InputStream? = null
     private var output: OutputStream? = null
     private val io = Mutex()
@@ -44,14 +55,18 @@ class Elm327Source(
         job = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 try {
+                    ObdStatus.text.value = "جارٍ الاتصال..."
                     connect()
+                    ObdStatus.text.value = "متصل"
                     readLoop()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     _state.update { it.copy(connected = false, speedKmh = 0, rpm = 0) }
                     close()
-                    delay(4000)
+                    if (!retry) { ObdStatus.text.value = "فشل الاتصال: ${e.message ?: "غير معروف"}. اضغط «اتصل الآن»"; break }
+                    ObdStatus.text.value = "فشل الاتصال (${e.message ?: "غير معروف"}). إعادة المحاولة بعد ثوانٍ..."
+                    delay(3000)
                 }
             }
         }
@@ -69,70 +84,102 @@ class Elm327Source(
         wantRescan = true
     }
 
-    @SuppressLint("MissingPermission")
     private fun connect() {
-        val mgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val adapter: BluetoothAdapter = mgr.adapter ?: error("no bluetooth")
-        val dev = adapter.getRemoteDevice(address)
-        adapter.cancelDiscovery()
-        val s = dev.createRfcommSocketToServiceRecord(UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"))
-        s.connect()
-        socket = s; input = s.inputStream; output = s.outputStream
-
+        if (address.startsWith("wifi:")) openWifi() else openBluetooth()
         send("ATZ"); Thread.sleep(600)
-        send("ATE0"); send("ATL0"); send("ATS0"); send("ATH0"); send("ATSP0")
+        send("ATE0"); send("ATL0"); send("ATS0"); send("ATH0"); send("ATAT2"); send("ATSP0")
         val vin = readVin()
         _state.update { it.copy(connected = true, vin = vin) }
         extended?.init { cmd -> send(cmd) }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun openBluetooth() {
+        val mgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val adapter: BluetoothAdapter = mgr.adapter ?: error("لا يوجد بلوتوث")
+        val dev = adapter.getRemoteDevice(address)
+        adapter.cancelDiscovery()
+        val uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        val makers = listOf<() -> BluetoothSocket>(
+            { dev.createRfcommSocketToServiceRecord(uuid) },
+            { dev.createInsecureRfcommSocketToServiceRecord(uuid) },
+            { dev.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(dev, 1) as BluetoothSocket }
+        )
+        var last: Exception? = null
+        for (make in makers) {
+            var s: BluetoothSocket? = null
+            try {
+                s = make(); s.connect()
+                socket = s; input = s.inputStream; output = s.outputStream
+                return
+            } catch (e: Exception) {
+                last = e; runCatching { s?.close() }; Thread.sleep(300)
+            }
+        }
+        // not paired yet: ask Android to pair once, the next retry will use it
+        if (retry && !bondAsked && dev.bondState == android.bluetooth.BluetoothDevice.BOND_NONE) {
+            bondAsked = true
+            ObdStatus.text.value = "جارٍ طلب الاقتران (الرمز 1234 أو 0000)..."
+            runCatching { dev.createBond() }
+        }
+        throw last ?: IllegalStateException("تعذّر فتح اتصال بلوتوث")
+    }
+
+    private fun openWifi() {
+        val parts = address.removePrefix("wifi:").split(":")
+        val host = parts.getOrNull(0)?.ifBlank { null } ?: "192.168.0.10"
+        val port = parts.getOrNull(1)?.toIntOrNull() ?: 35000
+        val sock = WifiLink.network?.socketFactory?.createSocket() ?: Socket()
+        sock.connect(InetSocketAddress(host, port), 5000)
+        sock.tcpNoDelay = true
+        netSocket = sock; input = sock.getInputStream(); output = sock.getOutputStream()
+    }
+
+    /**
+     * Speed and RPM are read on every cycle (fast, one-response requests). Everything else is read one item per cycle,
+     * round-robin, so a slow item can never freeze the needles.
+     */
     private suspend fun readLoop() = coroutineScope {
-        var cycle = 0
-        while (isActive) {
-            io.withLock {
-                val s = _state.value
-                var n = s
-                // fast PIDs every cycle
-                pid("010D")?.let { n = n.copy(speedKmh = it[0]) }
-                pid("010C")?.let { n = n.copy(rpm = (it[0] * 256 + it.getOrElse(1) { 0 }) / 4) }
-                pid("010B")?.let { n = n.copy(mapKpa = it[0]) }
-                // medium PIDs every 3rd cycle
-                if (cycle % 3 == 0) {
-                    pid("0105")?.let { n = n.copy(coolantC = it[0] - 40) }
-                    pid("0111")?.let { n = n.copy(throttlePct = it[0] * 100 / 255) }
-                    pid("0104")?.let { n = n.copy(loadPct = it[0] * 100 / 255) }
-                    batteryVoltage()?.let { n = n.copy(batteryV = it) }
-                }
-                // slow PIDs every 10th cycle
-                if (cycle % 10 == 0) {
-                    pid("015C")?.let { n = n.copy(oilC = it[0] - 40) }
-                    pid("010F")?.let { n = n.copy(intakeC = it[0] - 40) }
-                    pid("0146")?.let { n = n.copy(ambientC = it[0] - 40) }
-                    pid("012F")?.let { n = n.copy(fuelPct = it[0] * 100 / 255) }
-                    pid("0142")?.let { n = n.copy(ecuV = (it[0] * 256 + it.getOrElse(1) { 0 }) / 1000.0) }
-                    pid("010B")?.let { n = n.copy(mapKpa = it[0]) }
-                    pid("0133")?.let { n = n.copy(baroKpa = it[0]) }
-                    pid("0110")?.let { n = n.copy(mafGs = (it[0] * 256 + it.getOrElse(1) { 0 }) / 100.0) }
-                    pid("010E")?.let { n = n.copy(timingDeg = it[0] / 2.0 - 64) }
-                    pid("0106")?.let { n = n.copy(stftPct = (it[0] - 128) * 100.0 / 128) }
-                    pid("0107")?.let { n = n.copy(ltftPct = (it[0] - 128) * 100.0 / 128) }
-                    pid("0123")?.let { n = n.copy(fuelRailKpa = (it[0] * 256 + it.getOrElse(1) { 0 }) * 10) }
-                    pid("0114")?.let { n = n.copy(o2V = it[0] / 200.0) }
-                    pid("011F")?.let { n = n.copy(runtimeMin = (it[0] * 256 + it.getOrElse(1) { 0 }) / 60) }
-                }
-                // fault codes every 30 s (or on demand)
+        fun u(f: (VehicleState) -> VehicleState) = _state.update(f)
+        fun two(it: List<Int>) = it[0] * 256 + it.getOrElse(1) { 0 }
+        val tasks: List<() -> Unit> = listOf(
+            { pid("0111")?.let { v -> u { it.copy(throttlePct = v[0] * 100 / 255) } } },
+            { pid("0105")?.let { v -> u { it.copy(coolantC = v[0] - 40) } } },
+            { pid("0104")?.let { v -> u { it.copy(loadPct = v[0] * 100 / 255) } } },
+            { batteryVoltage()?.let { v -> u { it.copy(batteryV = v) } } },
+            { pid("010B")?.let { v -> u { it.copy(mapKpa = v[0]) } } },
+            { pid("015C")?.let { v -> u { it.copy(oilC = v[0] - 40) } } },
+            { pid("010F")?.let { v -> u { it.copy(intakeC = v[0] - 40) } } },
+            { pid("0146")?.let { v -> u { it.copy(ambientC = v[0] - 40) } } },
+            { pid("012F")?.let { v -> u { it.copy(fuelPct = v[0] * 100 / 255) } } },
+            { pid("0142")?.let { v -> u { it.copy(ecuV = two(v) / 1000.0) } } },
+            { pid("0133")?.let { v -> u { it.copy(baroKpa = v[0]) } } },
+            { pid("0110")?.let { v -> u { it.copy(mafGs = two(v) / 100.0) } } },
+            { pid("010E")?.let { v -> u { it.copy(timingDeg = v[0] / 2.0 - 64) } } },
+            { pid("0106")?.let { v -> u { it.copy(stftPct = (v[0] - 128) * 100.0 / 128) } } },
+            { pid("0107")?.let { v -> u { it.copy(ltftPct = (v[0] - 128) * 100.0 / 128) } } },
+            { pid("0123")?.let { v -> u { it.copy(fuelRailKpa = two(v) * 10) } } },
+            { pid("0114")?.let { v -> u { it.copy(o2V = v[0] / 200.0) } } },
+            { pid("011F")?.let { v -> u { it.copy(runtimeMin = two(v) / 60) } } },
+            {
                 val now = System.currentTimeMillis()
                 if (wantRescan || now - lastDtcScan > 30_000) {
-                    wantRescan = false
-                    lastDtcScan = now
-                    n = n.copy(milOn = readMil(), dtcs = readDtcs())
+                    wantRescan = false; lastDtcScan = now
+                    val mil = readMil(); val d = readDtcs()
+                    u { it.copy(milOn = mil, dtcs = d) }
                 }
-                // modern-car extras
-                extended?.read { cmd -> send(cmd) }?.let { n = it.applyTo(n) }
-                _state.value = n.copy(connected = true)
+            },
+            { extended?.read { cmd -> send(cmd) }?.let { x -> u { x.applyTo(it) } } }
+        )
+        var idx = 0
+        while (isActive) {
+            io.withLock {
+                pid("010D", fast = true)?.let { v -> u { it.copy(speedKmh = v[0], connected = true) } }
+                pid("010C", fast = true)?.let { v -> u { it.copy(rpm = two(v) / 4, connected = true) } }
+                tasks[idx % tasks.size]()
+                idx++
             }
-            cycle++
-            delay(60)
+            yield()
         }
     }
 
@@ -150,24 +197,31 @@ class Elm327Source(
                 if (c == -1) error("eof")
                 if (c.toChar() == '>') break
                 sb.append(c.toChar())
-            } else Thread.sleep(8)
+            } else Thread.sleep(2)
         }
         return sb.toString().split('\r', '\n').map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("SEARCHING") && it != cmd }
     }
 
-    /** Returns the data bytes of a mode 01 response, or null when the car has no data. */
-    private fun pid(cmd: String): List<Int>? {
-        val lines = send(cmd)
+    /**
+     * Returns the data bytes of a mode 01 response, or null when the car has no data.
+     * With [fast] the adapter is told to expect one reply ("1" at the end) so it answers without waiting for a timeout.
+     */
+    private fun pid(cmd: String, fast: Boolean = false): List<Int>? {
+        val wire = if (fast && fastOk) cmd + "1" else cmd
+        val lines = send(wire)
         val prefix = "41" + cmd.substring(2)
         for (l in lines) {
             val hex = l.replace(" ", "").uppercase()
             val i = hex.indexOf(prefix)
             if (i >= 0) {
                 val data = hex.substring(i + prefix.length)
-                return data.chunked(2).filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }.takeIf { it.isNotEmpty() }
+                val out = data.chunked(2).filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }.takeIf { it.isNotEmpty() }
+                if (fast && fastOk && out != null) { fastEver = true; fastFail = 0 }
+                return out
             }
         }
+        if (fast && fastOk && !fastEver && ++fastFail >= 6) fastOk = false   // adapter does not like the shortcut
         return null
     }
 
@@ -219,7 +273,7 @@ class Elm327Source(
     }
 
     private fun close() {
-        runCatching { socket?.close() }
-        socket = null; input = null; output = null
+        runCatching { socket?.close() }; runCatching { netSocket?.close() }
+        socket = null; netSocket = null; input = null; output = null
     }
 }

@@ -122,7 +122,15 @@ object Launcher {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val sp = ctx.getSharedPreferences("sakina", Context.MODE_PRIVATE)
-        if (!sp.getBoolean("autoStart", false)) return
+        var wanted = sp.getBoolean("autoStart", false)
+        // direct connection: the saved OBD part just connected over Bluetooth -> open the app
+        if (!wanted && intent.action == "android.bluetooth.device.action.ACL_CONNECTED" && sp.getBoolean("direct", true)) {
+            @Suppress("DEPRECATION")
+            val dev = intent.getParcelableExtra<android.bluetooth.BluetoothDevice>(android.bluetooth.BluetoothDevice.EXTRA_DEVICE)
+            val saved = sp.getString("obd", "") ?: ""
+            if (dev != null && saved.isNotBlank() && dev.address.equals(saved, ignoreCase = true)) wanted = true
+        }
+        if (!wanted) return
         val launch = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         try { ctx.startActivity(launch) } catch (_: Exception) { /* needs "display over other apps" permission */ }
     }

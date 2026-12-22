@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,33 +61,59 @@ private fun DrawScope.pt(c: Offset, deg: Float, r: Float) =
     Offset(c.x + r * cos(Math.toRadians(deg.toDouble())).toFloat(), c.y + r * sin(Math.toRadians(deg.toDouble())).toFloat())
 
 /**
- * One round dial in the style of a modern digital cluster: silver rim, glowing progress ring, evenly spaced numbers,
- * a thick glowing needle, and a curved band at the bottom (E/F fuel or C/H coolant).
+ * Moves toward [target] a little on every screen frame (exponential smoothing), so needles glide instead of jumping
+ * between readings, and still catch up fast when you press the pedal. Read the returned state inside a draw block
+ * so only the canvas redraws.
  */
 @Composable
+fun rememberSmooth(target: Float, tau: Float = 0.085f): State<Float> {
+    val cur = remember { mutableFloatStateOf(target) }
+    val goal = rememberUpdatedState(target)
+    LaunchedEffect(Unit) {
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f); last = now
+            val d = goal.value - cur.floatValue
+            if (kotlin.math.abs(d) > 0.0002f) cur.floatValue += d * (1f - kotlin.math.exp(-dt / tau))
+            else if (d != 0f) cur.floatValue = goal.value
+        }
+    }
+    return remember { object : State<Float> { override val value: Float get() = cur.floatValue } }
+}
+
+private fun DrawScope.band(c: Offset, k: Float, p: Palette, isFuel: Boolean, bandFrac: Float, bandText: String, bandColor: Color) {
+    val bandTL = Offset(c.x - 186f * k, c.y - 186f * k); val bandSize = Size(372f * k, 372f * k)
+    drawArc(Color.White.copy(alpha = 0.14f), 113f, -46f, false, bandTL, bandSize, style = Stroke(6f * k, cap = StrokeCap.Round))
+    drawArc(bandColor, 113f, -46f * bandFrac.coerceIn(0.01f, 1f), false, bandTL, bandSize, style = Stroke(6f * k, cap = StrokeCap.Round))
+    val e = pt(c, 119f, 204f * k); val f = pt(c, 61f, 204f * k)
+    text(if (isFuel) "E" else "C", e.x, e.y + 9f * k, 25f * k, p.text)
+    text(if (isFuel) "F" else "H", f.x, f.y + 9f * k, 25f * k, p.text)
+    text(bandText, c.x + 30f * k, c.y + 188f * k, 27f * k, p.text)
+}
+
+/** Style 1 (classic): silver rim, glowing ring, thick needle. */
+@Composable
 fun ClusterDial(
-    size: Dp, marks: List<Int>, frac: Float, unit: String, valueText: String,
+    size: Dp, marks: List<Int>, frac: () -> Float, unit: String, valueText: String,
     bandIsFuel: Boolean, bandFrac: Float, bandText: String, bandColor: Color, ringColor: Color
 ) {
     val p = LocalPalette.current
     Canvas(Modifier.size(size)) {
+        val f = frac().coerceIn(0f, 1f)
         val k = this.size.minDimension / 560f
         val c = Offset(this.size.width / 2, this.size.height / 2)
-        // dial face + rim
         drawCircle(Brush.radialGradient(listOf(p.bgGlow.copy(alpha = 0.55f), Color(0xFF03050A)), center = c, radius = 276f * k), 276f * k, c)
         drawCircle(Color(0x99DCEBF8), 276f * k, c, style = Stroke(3f * k))
         drawCircle(p.accent.copy(alpha = 0.35f), 270f * k, c, style = Stroke(1.5f * k))
-        // glowing progress ring (full 270° track + filled part)
         val ringTL = Offset(c.x - 262f * k, c.y - 262f * k); val ringSize = Size(524f * k, 524f * k)
         drawArc(Color.White.copy(alpha = 0.06f), 135f, 270f, false, ringTL, ringSize, style = Stroke(9f * k, cap = StrokeCap.Round))
-        if (frac > 0.002f) {
-            drawArc(ringColor.copy(alpha = 0.30f), 135f, 270f * frac, false, ringTL, ringSize, style = Stroke(20f * k, cap = StrokeCap.Round))
-            drawArc(ringColor, 135f, 270f * frac, false, ringTL, ringSize, style = Stroke(9f * k, cap = StrokeCap.Round))
+        if (f > 0.002f) {
+            drawArc(ringColor.copy(alpha = 0.30f), 135f, 270f * f, false, ringTL, ringSize, style = Stroke(20f * k, cap = StrokeCap.Round))
+            drawArc(ringColor, 135f, 270f * f, false, ringTL, ringSize, style = Stroke(9f * k, cap = StrokeCap.Round))
         }
-        // inner dark circle
         drawCircle(Color(0xFF03060B), 168f * k, c)
         drawCircle(Color.White.copy(alpha = 0.16f), 168f * k, c, style = Stroke(2f * k))
-        // ticks and numbers
         val n = marks.lastIndex
         for (i in 0..n) {
             val a = 135f + 270f * i / n
@@ -98,8 +125,7 @@ fun ClusterDial(
                 drawLine(Color.White.copy(alpha = 0.65f), pt(c, b, 166f * k), pt(c, b, 154f * k), 1.7f * k)
             }
         }
-        // needle: glow + body
-        rotate(135f + 270f * frac, c) {
+        rotate(135f + 270f * f, c) {
             val body = Path().apply {
                 moveTo(c.x - 30f * k, c.y - 5f * k); lineTo(c.x + 238f * k, c.y - 1.8f * k)
                 lineTo(c.x + 238f * k, c.y + 1.8f * k); lineTo(c.x - 30f * k, c.y + 5f * k); close()
@@ -111,14 +137,102 @@ fun ClusterDial(
         drawCircle(ringColor, 28f * k, c, style = Stroke(2.5f * k))
         text(unit, c.x, c.y + 66f * k, 22f * k, p.text)
         text(valueText, c.x, c.y + 112f * k, 46f * k, p.text, bold = true)
-        // bottom band (fuel E/F or coolant C/H)
-        val bandTL = Offset(c.x - 186f * k, c.y - 186f * k); val bandSize = Size(372f * k, 372f * k)
-        drawArc(Color.White.copy(alpha = 0.14f), 113f, -46f, false, bandTL, bandSize, style = Stroke(6f * k, cap = StrokeCap.Round))
-        drawArc(bandColor, 113f, -46f * bandFrac.coerceIn(0.01f, 1f), false, bandTL, bandSize, style = Stroke(6f * k, cap = StrokeCap.Round))
-        val e = pt(c, 119f, 204f * k); val f = pt(c, 61f, 204f * k)
-        text(if (bandIsFuel) "E" else "C", e.x, e.y + 9f * k, 25f * k, p.text)
-        text(if (bandIsFuel) "F" else "H", f.x, f.y + 9f * k, 25f * k, p.text)
-        text(bandText, c.x + 30f * k, c.y + 188f * k, 27f * k, p.text, bold = false)
+        band(c, k, p, bandIsFuel, bandFrac, bandText, bandColor)
+    }
+}
+
+/** Style 2 (neon): a ring of glowing segments that light up with the value, big number in the middle, no needle. */
+@Composable
+fun NeonDial(
+    size: Dp, marks: List<Int>, frac: () -> Float, unit: String, valueText: String, redFrom: Float,
+    bandIsFuel: Boolean, bandFrac: Float, bandText: String, bandColor: Color, ringColor: Color
+) {
+    val p = LocalPalette.current
+    Canvas(Modifier.size(size)) {
+        val f = frac().coerceIn(0f, 1f)
+        val k = this.size.minDimension / 560f
+        val c = Offset(this.size.width / 2, this.size.height / 2)
+        drawCircle(Brush.radialGradient(listOf(p.bgGlow.copy(alpha = 0.30f), Color(0xFF020409)), center = c, radius = 276f * k), 276f * k, c)
+        val tl = Offset(c.x - 246f * k, c.y - 246f * k); val rs = Size(492f * k, 492f * k)
+        val n = 60
+        val seg = 270f / n * 0.64f
+        for (i in 0 until n) {
+            val t = i / (n - 1f)
+            val a0 = 135f + 270f * i / n
+            val lit = t <= f
+            val col = when { t >= redFrom -> p.bad; t >= redFrom - 0.12f -> p.warn; else -> ringColor }
+            if (lit) {
+                drawArc(col.copy(alpha = 0.22f), a0, seg, false, tl, rs, style = Stroke(44f * k))
+                drawArc(col, a0, seg, false, tl, rs, style = Stroke(26f * k))
+            } else {
+                drawArc(Color.White.copy(alpha = 0.07f), a0, seg, false, tl, rs, style = Stroke(18f * k))
+            }
+        }
+        val nm = marks.lastIndex
+        for (i in 0..nm) {
+            val a = 135f + 270f * i / nm
+            val lp = pt(c, a, 196f * k)
+            text(marks[i].toString(), lp.x, lp.y + 10f * k, 28f * k, p.text.copy(alpha = 0.8f))
+        }
+        drawCircle(Color.White, 8f * k, pt(c, 135f + 270f * f, 246f * k))
+        text(valueText, c.x, c.y + 38f * k, 130f * k, p.text, bold = true)
+        text(unit, c.x, c.y + 92f * k, 26f * k, p.textDim)
+        band(c, k, p, bandIsFuel, bandFrac, bandText, bandColor)
+    }
+}
+
+/** Style 3 (sport): a wide strip of shift-light segments for the RPM. */
+@Composable
+fun RpmStrip(frac: () -> Float, rpm: Int, modifier: Modifier) {
+    val p = LocalPalette.current
+    Canvas(modifier) {
+        val f = frac().coerceIn(0f, 1f)
+        val n = 48
+        val gap = 5f
+        val w = (size.width - gap * (n - 1)) / n
+        val h = size.height * 0.52f
+        for (i in 0 until n) {
+            val t = i / (n - 1f)
+            val x = i * (w + gap)
+            val col = when { t >= 0.82f -> p.bad; t >= 0.70f -> p.warn; else -> p.accent2 }
+            val lit = t <= f
+            if (lit) drawRoundRect(col.copy(alpha = 0.25f), Offset(x - 2f, -2f), Size(w + 4f, h + 4f), androidx.compose.ui.geometry.CornerRadius(6f))
+            drawRoundRect(if (lit) col else Color.White.copy(alpha = 0.07f), Offset(x, 0f), Size(w, h), androidx.compose.ui.geometry.CornerRadius(5f))
+        }
+        for (i in 0..8) {
+            val x = (size.width - 0f) * i / 8f
+            val ax = when (i) { 0 -> android.graphics.Paint.Align.LEFT; 8 -> android.graphics.Paint.Align.RIGHT; else -> android.graphics.Paint.Align.CENTER }
+            text(i.toString(), x, size.height * 0.95f, size.height * 0.26f, p.text.copy(alpha = 0.85f), align = ax)
+        }
+    }
+}
+
+/** Small round gauge for fuel / coolant in the sport layout. */
+@Composable
+fun MiniArc(size: Dp, frac: Float, valueText: String, label: String, color: Color) {
+    val p = LocalPalette.current
+    val f by animateFloatAsState(frac.coerceIn(0f, 1f), tween(500), label = "mini")
+    Canvas(Modifier.size(size)) {
+        val k = this.size.minDimension / 300f
+        val c = Offset(this.size.width / 2, this.size.height / 2)
+        val tl = Offset(c.x - 128f * k, c.y - 128f * k); val sz = Size(256f * k, 256f * k)
+        drawArc(Color.White.copy(alpha = 0.08f), 135f, 270f, false, tl, sz, style = Stroke(20f * k, cap = StrokeCap.Round))
+        if (f > 0.003f) {
+            drawArc(color.copy(alpha = 0.28f), 135f, 270f * f, false, tl, sz, style = Stroke(34f * k, cap = StrokeCap.Round))
+            drawArc(color, 135f, 270f * f, false, tl, sz, style = Stroke(20f * k, cap = StrokeCap.Round))
+        }
+        text(valueText, c.x, c.y + 22f * k, 70f * k, p.text, bold = true)
+        text(label, c.x, c.y + 82f * k, 30f * k, p.textDim)
+    }
+}
+
+@Composable
+private fun StyleChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(50)
+    Box(Modifier.clip(shape).background(if (selected) p.accent else p.panel).border(1.dp, if (selected) p.accent else p.border, shape)
+        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp)) {
+        Text(text, color = if (selected) Color.Black else p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -130,6 +244,7 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
     val trips by vm.trips.collectAsState()
     val beltPhase by vm.beltPhase.collectAsState()
     val modeEvent by vm.modeEvent.collectAsState()
+    val style = cfg.gaugeStyle.coerceIn(0, 2)
 
     // needles sweep to the end and back when the drive mode changes
     val sweep = remember { Animatable(0f) }
@@ -141,40 +256,65 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
             sweeping = false
         }
     }
-    val speedF by animateFloatAsState(fracOf(SPEED_MARKS, s.speedKmh.toFloat()), tween(250, easing = LinearEasing), label = "spd")
-    val rpmF by animateFloatAsState(fracOf(RPM_MARKS, s.rpm / 1000f), tween(250, easing = LinearEasing), label = "rpm")
+    // smooth + quick: the needle chases the newest reading on every screen frame
+    val speedS = rememberSmooth(fracOf(SPEED_MARKS, s.speedKmh.toFloat()), 0.09f)
+    val rpmS = rememberSmooth(fracOf(RPM_MARKS, s.rpm / 1000f), 0.06f)
+    val speedF: () -> Float = { if (sweeping) sweep.value else speedS.value }
+    val rpmF: () -> Float = { if (sweeping) sweep.value else rpmS.value }
     val overLimit = cfg.speedLimit > 0 && s.speedKmh > cfg.speedLimit
     val fuel = s.fuelPct
     val cool = s.coolantC
+    val fuelColor = if ((fuel ?: 100) < cfg.lowFuelPct) p.warn else p.accent2
+    val coolColor = if ((cool ?: 0) >= cfg.maxCoolantC) p.bad else p.accent2
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { ScreenHeader("العداد", back) }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                ScreenHeader("العداد", back) {
+                    listOf("كلاسيك", "نيون", "رياضي").forEachIndexed { i, n -> StyleChip(n, i == style) { vm.update { c -> c.copy(gaugeStyle = i) } } }
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF04070C)).border(1.dp, p.border, RoundedCornerShape(30.dp))) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    val dial = minOf(maxHeight - 24.dp, maxWidth * 0.34f)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        ClusterDial(
-                            size = dial, marks = SPEED_MARKS, frac = if (sweeping) sweep.value else speedF, unit = "km/h",
-                            valueText = s.speedKmh.toString(), bandIsFuel = true,
-                            bandFrac = (fuel ?: 0) / 100f, bandText = fuel?.let { "${it * 545 / 100} km" } ?: "--- km",
-                            bandColor = if ((fuel ?: 100) < cfg.lowFuelPct) p.warn else p.accent2,
-                            ringColor = if (overLimit) p.bad else p.accent2
-                        )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                            ClusterCenter(vm, s, cfg, trips.a, beltPhase, Modifier.width(dial * 0.78f).height(dial))
+                    if (style == 2) {
+                        // ---- sport layout: shift-light strip on top, fuel | huge speed | coolant below
+                        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RpmStrip(rpmF, s.rpm, Modifier.fillMaxWidth().height(74.dp))
+                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                val mini = minOf(maxHeight * 0.42f, maxWidth * 0.2f)
+                                MiniArc(mini, (fuel ?: 0) / 100f, fuel?.let { "$it%" } ?: "--", "الوقود", fuelColor)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                    Text(s.speedKmh.toString(), color = if (overLimit) p.bad else p.text, fontSize = (maxHeight.value * 0.30f).sp, fontWeight = FontWeight.Black)
+                                    Text("km/h   ·   ${s.rpm} rpm", color = p.textDim, fontSize = 20.sp)
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        ClusterMessageBox(vm, s, cfg, beltPhase, Modifier.fillMaxWidth(0.8f).height(maxHeight * 0.28f))
+                                    }
+                                }
+                                MiniArc(mini, ((cool ?: 50) - 50) / 70f, cool?.let { "$it°" } ?: "--", "الحرارة", coolColor)
+                            }
                         }
-                        ClusterDial(
-                            size = dial, marks = RPM_MARKS, frac = if (sweeping) sweep.value else rpmF, unit = "x1000rpm",
-                            valueText = s.rpm.toString(), bandIsFuel = false,
-                            bandFrac = ((cool ?: 50) - 50) / 70f, bandText = cool?.let { "$it°" } ?: "--",
-                            bandColor = if ((cool ?: 0) >= cfg.maxCoolantC) p.bad else p.accent2,
-                            ringColor = if (s.rpm > 6500) p.bad else p.accent2
-                        )
-                    }
-                    if (s.gear == null || s.gear == Gear.P) {
-                        Box(Modifier.align(Alignment.BottomStart).padding(16.dp).size(46.dp).border(3.dp, p.bad, CircleShape), contentAlignment = Alignment.Center) {
-                            Text("P", color = p.bad, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    } else {
+                        val dial = minOf(maxHeight - 24.dp, maxWidth * 0.34f)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                            val spdBand = fuel?.let { "${it * 545 / 100} km" } ?: "--- km"
+                            val rpmBand = cool?.let { "$it°" } ?: "--"
+                            if (style == 0) ClusterDial(
+                                size = dial, marks = SPEED_MARKS, frac = speedF, unit = "km/h", valueText = s.speedKmh.toString(), bandIsFuel = true,
+                                bandFrac = (fuel ?: 0) / 100f, bandText = spdBand, bandColor = fuelColor, ringColor = if (overLimit) p.bad else p.accent2
+                            ) else NeonDial(
+                                size = dial, marks = SPEED_MARKS, frac = speedF, unit = "km/h", valueText = s.speedKmh.toString(), redFrom = 2f, bandIsFuel = true,
+                                bandFrac = (fuel ?: 0) / 100f, bandText = spdBand, bandColor = fuelColor, ringColor = if (overLimit) p.bad else p.accent2
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                ClusterCenter(vm, s, cfg, trips.a, beltPhase, Modifier.width(dial * 0.78f).height(dial))
+                            }
+                            if (style == 0) ClusterDial(
+                                size = dial, marks = RPM_MARKS, frac = rpmF, unit = "x1000rpm", valueText = s.rpm.toString(), bandIsFuel = false,
+                                bandFrac = ((cool ?: 50) - 50) / 70f, bandText = rpmBand, bandColor = coolColor, ringColor = if (s.rpm > 6500) p.bad else p.accent2
+                            ) else NeonDial(
+                                size = dial, marks = RPM_MARKS, frac = rpmF, unit = "x1000rpm", valueText = s.rpm.toString(), redFrom = 0.82f, bandIsFuel = false,
+                                bandFrac = ((cool ?: 50) - 50) / 70f, bandText = rpmBand, bandColor = coolColor, ringColor = p.accent2
+                            )
                         }
                     }
                 }
@@ -183,14 +323,39 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
     }
 }
 
-/** Middle panel: warning lights on top, a message area, and the ambient temperature | gear | Trip A strip. */
+
+/** The framed message area (belt / overheating / fault / service due / fuel / cruise). */
 @Composable
-private fun ClusterCenter(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, tripA: Double, beltPhase: Int, modifier: Modifier) {
+fun ClusterMessageBox(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, beltPhase: Int, modifier: Modifier) {
     val p = LocalPalette.current
     val oilLeft = vm.oilLeftKm(); val gearLeft = vm.gearOilLeftKm()
     val hot = (s.coolantC ?: 0) >= cfg.maxCoolantC
     val lowFuel = (s.fuelPct ?: 100) <= cfg.lowFuelPct
-
+        Column(
+        modifier.padding(vertical = 8.dp)
+            .border(1.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(2.dp)).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+    ) {
+        val fault = faultSystems(s.dtcs).firstOrNull()
+        val (title, sub, col) = when {
+            beltPhase > 0 -> Triple("اربط حزام الأمان", "يوجد راكب بدون حزام", p.bad)
+            hot -> Triple("حرارة المحرك مرتفعة جدًا", "توقّف في مكان آمن وأطفئ المحرك", p.bad)
+            fault != null -> Triple("عطل في ${fault.ar}", s.dtcs.first { it.system == fault }.titleAr, faultColor(fault))
+            oilLeft <= 0 -> Triple("حان موعد غيار زيت المحرك", null, p.warn)
+            gearLeft <= 0 -> Triple("حان موعد غيار زيت القير", null, p.warn)
+            lowFuel -> Triple("مستوى الوقود منخفض", "قم بالتزود بالوقود", p.warn)
+            s.cruise?.active == true -> Triple("مثبّت السرعة", "${s.cruise?.setSpeed ?: "--"} km/h", p.good)
+            else -> Triple("مستوى الوقود", s.fuelPct?.let { "الوقود $it٪ · المدى ${it * 545 / 100} كم" }, p.accent2)
+        }
+        Icon(Icons.Rounded.LocalGasStation.takeIf { fault == null && !hot && beltPhase == 0 } ?: Icons.Rounded.Warning, null, tint = col, modifier = Modifier.size(44.dp))
+        Text(title, color = col, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        if (sub != null) Text(sub, color = p.text.copy(alpha = 0.9f), fontSize = 13.sp, textAlign = TextAlign.Center)
+    }
+}
+/** Middle panel: warning lights on top, a message area, and the ambient temperature | gear | Trip A strip. */
+@Composable
+private fun ClusterCenter(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, tripA: Double, beltPhase: Int, modifier: Modifier) {
+    val p = LocalPalette.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         // top: lights
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 40.dp)) {
@@ -205,32 +370,11 @@ private fun ClusterCenter(vm: SakinaViewModel, s: VehicleState, cfg: SettingsDat
             if (beltPhase > 0) Blinking(beltPhase) { Icon(Icons.Rounded.EventSeat, null, tint = p.bad, modifier = Modifier.size(30.dp)) }
             TelltaleRow(s.dtcs, 30.dp)
         }
-        // message area
-        Column(
-            Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp)
-                .border(1.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(2.dp)).padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-        ) {
-            val fault = faultSystems(s.dtcs).firstOrNull()
-            val (title, sub, col) = when {
-                beltPhase > 0 -> Triple("اربط حزام الأمان", "يوجد راكب بدون حزام", p.bad)
-                hot -> Triple("حرارة المحرك مرتفعة جدًا", "توقّف في مكان آمن وأطفئ المحرك", p.bad)
-                fault != null -> Triple("عطل في ${fault.ar}", s.dtcs.first { it.system == fault }.titleAr, faultColor(fault))
-                oilLeft <= 0 -> Triple("حان موعد غيار زيت المحرك", null, p.warn)
-                gearLeft <= 0 -> Triple("حان موعد غيار زيت القير", null, p.warn)
-                lowFuel -> Triple("مستوى الوقود منخفض", "قم بالتزود بالوقود", p.warn)
-                s.cruise?.active == true -> Triple("مثبّت السرعة", "${s.cruise?.setSpeed ?: "--"} km/h", p.good)
-                else -> Triple("مستوى الوقود", s.fuelPct?.let { "الوقود $it٪ · المدى ${it * 545 / 100} كم" }, p.accent2)
-            }
-            Icon(Icons.Rounded.LocalGasStation.takeIf { fault == null && !hot && beltPhase == 0 } ?: Icons.Rounded.Warning, null, tint = col, modifier = Modifier.size(44.dp))
-            Text(title, color = col, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            if (sub != null) Text(sub, color = p.text.copy(alpha = 0.9f), fontSize = 13.sp, textAlign = TextAlign.Center)
-        }
+        ClusterMessageBox(vm, s, cfg, beltPhase, Modifier.fillMaxWidth().weight(1f))
         // bottom strip
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text("${s.ambientC ?: "--"}°C", color = p.text, fontSize = 20.sp)
-                Text(s.gearText() ?: "P", color = p.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text("${tripA.toInt()} km", color = p.text, fontSize = 20.sp)
             }
         }

@@ -78,14 +78,14 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { while (true) { delay(10_000); persistTrips() } }
     }
 
-    private fun settingsKey(s: SettingsData) = "${s.demoMode}|${s.obdAddress}|${s.isHybrid}"
+    private fun settingsKey(s: SettingsData) = "${s.demoMode}|${s.obdAddress}|${s.isHybrid}|${s.directConnect}"
 
     private fun restartSource() {
         source?.stop(); sourceJob?.cancel()
         val s = settings.flow.value
         val src: VehicleSource? = when {
             s.demoMode -> DemoSource(s.isHybrid)
-            s.obdAddress.isNotBlank() -> Elm327Source(getApplication(), s.obdAddress, extendedPids)
+            s.obdAddress.isNotBlank() -> Elm327Source(getApplication(), s.obdAddress, extendedPids, retry = s.directConnect)
             else -> null
         }
         source = src
@@ -201,6 +201,9 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun isUnlocked(): Boolean = _state.value.speedKmh == 0
+
+    /** "اتصل الآن": starts a fresh connection attempt to the saved OBD part. */
+    fun reconnectNow() = restartSource()
 
     fun rescan() { viewModelScope.launch { source?.rescanFaults() } }
     fun clearFaults() { viewModelScope.launch { source?.clearFaults() } }

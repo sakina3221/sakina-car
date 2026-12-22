@@ -163,13 +163,6 @@ fun Indicators(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData) {
     val p = LocalPalette.current
     val mode by vm.mode.collectAsState()
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        // gear: P / R / N / D and the number, e.g. D⁴
-        s.gearText()?.let { g ->
-            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(p.accent.copy(alpha = 0.18f)).border(1.dp, p.accent, RoundedCornerShape(14.dp))
-                .padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(g, color = p.accent, fontSize = 34.sp, fontWeight = FontWeight.Black)
-            }
-        }
         // cruise: badge + set speed + current speed
         s.cruise?.takeIf { it.active }?.let { c ->
             Row(Modifier.clip(RoundedCornerShape(14.dp)).background(p.good.copy(alpha = 0.15f)).border(1.dp, p.good, RoundedCornerShape(14.dp))

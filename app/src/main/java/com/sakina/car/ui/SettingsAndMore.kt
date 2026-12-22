@@ -98,7 +98,6 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
     val ctx = LocalContext.current
     val cfg by vm.settings.flow.collectAsState()
     val s by vm.state.collectAsState()
-    val devices = remember { Launcher.bondedObdDevices(ctx) }
 
     // safe while driving: settings only work when the car is stopped
     if (s.speedKmh > 5) {
@@ -155,8 +154,7 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("قطعة OBD")
                 SwitchRow("الوضع التجريبي", "بيانات محاكاة لتجربة كل الميزات بدون قطعة", cfg.demoMode) { v -> vm.update { it.copy(demoMode = v) } }
-                if (devices.isEmpty()) Text("اقرن قطعة OBD من إعدادات بلوتوث الجهاز أولًا ثم ارجع هنا.", color = p.textDim, fontSize = 13.sp)
-                else ChoiceRow("اختر القطعة", devices.map { it.first to it.second }, cfg.obdAddress) { a -> vm.update { it.copy(obdAddress = a, demoMode = false) } }
+                ObdConnectPanel(vm)
             }
         }
 
