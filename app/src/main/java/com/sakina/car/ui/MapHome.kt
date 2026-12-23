@@ -302,7 +302,7 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
             }
             MapGroup {
                 MapBtn(Icons.Rounded.MyLocation, follow) { follow = !follow; if (follow) centerCh.trySend(Unit) }
-                MapBtn(Icons.Rounded.ThreeDRotation, tilt > 1f && !useGoogle) {
+                MapBtn(Icons.Rounded.Terrain, tilt > 1f && !useGoogle) {
                     if (useGoogle) Toast.makeText(ctx, "العرض ثلاثي الأبعاد على خريطة OSM", Toast.LENGTH_SHORT).show() else tilt = if (tilt > 1f) 0f else 55f
                 }
                 MapBtn(Icons.Rounded.Layers, satellite) { satellite = !satellite }
@@ -354,28 +354,6 @@ private fun GoogleBackground(here: LL?, follow: Boolean, night: Boolean, traffic
         val h = here
         if (follow && h != null) camera.animate(CameraUpdateFactory.newLatLng(LatLng(h.lat, h.lng)), 600)
     }
-    LaunchedEffect(route, mv) {
-        val m = mv ?: return@LaunchedEffect
-        m.overlays.remove(line)
-        if (route != null) {
-            line.setPoints(route.pts.map { GeoPoint(it[0], it[1]) })
-            m.overlays.add(1, line)
-            if (!navigating) m.zoomToBoundingBox(BoundingBox.fromGeoPoints(line.actualPoints).increaseByScale(1.25f), true, 140)
-        }
-        m.invalidate()
-    }
-    LaunchedEffect(dest, mv) {
-        val m = mv ?: return@LaunchedEffect
-        flag.value?.let { m.overlays.remove(it) }; flag.value = null
-        if (dest != null) {
-            val mk = org.osmdroid.views.overlay.Marker(m)
-            mk.position = GeoPoint(dest.lat, dest.lng); mk.title = "الوجهة"
-            mk.setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_BOTTOM)
-            m.overlays.add(mk); flag.value = mk
-        }
-        m.invalidate()
-    }
-    LaunchedEffect(navigating, mv) { if (navigating) mv?.let { it.controller.setZoom(17.5); here?.let { h -> it.controller.animateTo(GeoPoint(h.lat, h.lng)) } } }
     LaunchedEffect(Unit) { for (d in zoomCh) camera.animate(if (d > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut()) }
     LaunchedEffect(Unit) {
         for (u in centerCh) { here?.let { camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lng), 16f)) } }
@@ -417,6 +395,28 @@ private fun OsmBackground(key: String, here: LL?, follow: Boolean, night: Boolea
         if (follow) m.controller.animateTo(pt)
         m.invalidate()
     }
+    LaunchedEffect(route, mv) {
+        val m = mv ?: return@LaunchedEffect
+        m.overlays.remove(line)
+        if (route != null) {
+            line.setPoints(route.pts.map { GeoPoint(it[0], it[1]) })
+            m.overlays.add(1, line)
+            if (!navigating) m.zoomToBoundingBox(BoundingBox.fromGeoPoints(line.actualPoints).increaseByScale(1.25f), true, 140)
+        }
+        m.invalidate()
+    }
+    LaunchedEffect(dest, mv) {
+        val m = mv ?: return@LaunchedEffect
+        flag.value?.let { m.overlays.remove(it) }; flag.value = null
+        if (dest != null) {
+            val mk = org.osmdroid.views.overlay.Marker(m)
+            mk.position = GeoPoint(dest.lat, dest.lng); mk.title = "الوجهة"
+            mk.setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_BOTTOM)
+            m.overlays.add(mk); flag.value = mk
+        }
+        m.invalidate()
+    }
+    LaunchedEffect(navigating, mv) { if (navigating) mv?.let { it.controller.setZoom(17.5); here?.let { h -> it.controller.animateTo(GeoPoint(h.lat, h.lng)) } } }
     LaunchedEffect(Unit) { for (d in zoomCh) { if (d > 0) mv?.controller?.zoomIn() else mv?.controller?.zoomOut() } }
     LaunchedEffect(Unit) { for (u in centerCh) { here?.let { mv?.controller?.animateTo(GeoPoint(it.lat, it.lng)) } } }
     LaunchedEffect(shops, mv) {
