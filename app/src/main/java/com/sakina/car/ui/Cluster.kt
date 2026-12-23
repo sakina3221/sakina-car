@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -284,9 +285,17 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
             ClusterMessageBox(vm, s, cfg, beltPhase, m, compact)
         }
     }
+    val clockText by produceState("") { while (true) { value = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")); delay(10_000) } }
+    val openedAt = remember { System.currentTimeMillis() }
+    val tripMin by produceState(0) { while (true) { value = ((System.currentTimeMillis() - openedAt) / 60000).toInt(); delay(15_000) } }
+    val tm = s.runtimeMin ?: tripMin
+    val tripTimeText = "%02d:%02d".format(tm / 60, tm % 60)
     val gd = GaugeData(
         sp = speedLF, rp = rpmLF, speed = s.speedKmh, rpm = s.rpm, fuel = fuel, cool = cool,
-        over = overLimit, fuelColor = fuelColor, coolColor = coolColor, ring = if (overLimit) p.bad else p.accent2
+        over = overLimit, fuelColor = fuelColor, coolColor = coolColor, ring = if (overLimit) p.bad else p.accent2,
+        ambient = s.ambientC, clock = clockText, tripKm = trips.a, tripTime = tripTimeText,
+        gear = if (s.speedKmh < 2) "P" else "D",
+        l100 = s.mafGs?.let { if (s.speedKmh >= 5) it * 0.3309 / s.speedKmh * 100.0 else null }
     )
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ضع مفتاح Google Maps هنا بدل YOUR_KEY_HERE. لو تركته كما هو تشتغل خريطة OpenStreetMap المجانية بدل خريطة قوقل. -->
+    <string name="google_maps_key" translatable="false">YOUR_KEY_HERE</string>
+    <!-- مفتاح MapTiler للخريطة المجانية (خريطة OpenStreetMap عبر MapTiler) -->
+    <string name="maptiler_key" translatable="false">ufikMBaVFoAZZyU2tUO8</string>
+</resources>

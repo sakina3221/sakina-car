@@ -15,6 +15,7 @@ data class SettingsData(
     val obdName: String = "",
     val directConnect: Boolean = true,      // keep trying to connect to the saved OBD part by itself
     val gaugeStyle: Int = 0,                // 0 classic, 1 neon, 2 sport, 3..12 extra styles
+    val homeStyle: Int = 0,                 // 0..5 layouts, 6 = خريطتي (real map)
     val duaOn: Boolean = false,             // play the travel dua when the car starts
     val bellOn: Boolean = false,            // bell sound when the speed reaches 120
     val cityId: String = "riyadh",
@@ -60,6 +61,7 @@ class AppSettings(ctx: Context) {
             obdName = sp.getString("obdName", "") ?: "",
             directConnect = sp.getBoolean("direct", d.directConnect),
             gaugeStyle = sp.getInt("gStyle", d.gaugeStyle),
+            homeStyle = sp.getInt("homeStyle", d.homeStyle),
             duaOn = sp.getBoolean("duaOn", d.duaOn),
             bellOn = sp.getBoolean("bellOn", d.bellOn),
             cityId = sp.getString("city", d.cityId) ?: d.cityId,
@@ -88,7 +90,7 @@ class AppSettings(ctx: Context) {
         sp.edit()
             .putInt("theme", s.themeIndex).putString("carName", s.carName).putInt("speedLimit", s.speedLimit)
             .putBoolean("autoStart", s.autoStart).putBoolean("demo", s.demoMode)
-            .putString("obd", s.obdAddress).putString("obdName", s.obdName).putBoolean("direct", s.directConnect).putInt("gStyle", s.gaugeStyle).putBoolean("duaOn", s.duaOn).putBoolean("bellOn", s.bellOn).putString("city", s.cityId).putString("navApp", s.navApp)
+            .putString("obd", s.obdAddress).putString("obdName", s.obdName).putBoolean("direct", s.directConnect).putInt("gStyle", s.gaugeStyle).putInt("homeStyle", s.homeStyle).putBoolean("duaOn", s.duaOn).putBoolean("bellOn", s.bellOn).putString("city", s.cityId).putString("navApp", s.navApp)
             .putString("camPkg", s.cameraPackage).putString("photo", s.photoUri)
             .putString("homeL", s.homeLabel).putString("homeA", s.homeAddr)
             .putString("workL", s.workLabel).putString("workA", s.workAddr)

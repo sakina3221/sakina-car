@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,7 +42,17 @@ import com.sakina.car.*
 import com.sakina.car.data.*
 import java.time.LocalDateTime
 
-enum class Screen { HOME, GAUGES, STATUS, SETTINGS, MORE, CAMERA, REMINDERS }
+enum class Screen { HOME, GAUGES, STATUS, SETTINGS, MORE, CAMERA, REMINDERS, MUSIC }
+
+val HOME_STYLES = listOf(
+    "الأساسي" to "السيارة على اليمين والوجهات والموسيقى على اليسار",
+    "واسع" to "السيارة كبيرة وعمود صغير",
+    "معكوس" to "نفس الأساسي لكن الجوانب مقلوبة",
+    "ثلاثي" to "الوجهات | السيارة | الصيانة والموسيقى",
+    "مركّز" to "السيارة في الأعلى والبطاقات تحتها",
+    "بسيط" to "السيارة والموسيقى فقط",
+    "خريطتي" to "خريطة حقيقية في الخلفية مع أسماء المحلات وسرعة الشارع"
+)
 
 @Composable
 fun HomeScreen(vm: SakinaViewModel, go: (Screen) -> Unit) {
@@ -50,31 +61,102 @@ fun HomeScreen(vm: SakinaViewModel, go: (Screen) -> Unit) {
     val cfg by vm.settings.flow.collectAsState()
     val now by vm.now.collectAsState()
     val trips by vm.trips.collectAsState()
+    var picker by remember { mutableStateOf(false) }
+    val style = cfg.homeStyle.coerceIn(0, HOME_STYLES.lastIndex)
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TopBar(vm, s, cfg, now) { go(Screen.SETTINGS) }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            // right side (RTL start): the car
-            CarCard(vm, s, cfg, trips.a, Modifier.weight(1.25f).fillMaxHeight(), go)
-            // left side: destinations + music
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                DestinationsCard(cfg, Modifier.weight(1f))
-                MaintenanceCard(vm, trips)
+    if (style == 6) {
+        MapHome(vm, s, cfg, now, go) { picker = true }
+    } else Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        TopBar(vm, s, cfg, now, { picker = true }) { go(Screen.SETTINGS) }
+        when (style) {
+            1 -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                CarCard(vm, s, cfg, trips.a, Modifier.weight(2f).fillMaxHeight(), go)
+                Column(Modifier.weight(0.8f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    DestinationsCard(cfg, Modifier.weight(1f))
+                    MusicBar(vm)
+                }
+            }
+            2 -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    DestinationsCard(cfg, Modifier.weight(1f))
+                    MaintenanceCard(vm, trips)
+                    MusicBar(vm)
+                }
+                CarCard(vm, s, cfg, trips.a, Modifier.weight(1.25f).fillMaxHeight(), go)
+            }
+            3 -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DestinationsCard(cfg, Modifier.weight(1f).fillMaxHeight())
+                CarCard(vm, s, cfg, trips.a, Modifier.weight(1.5f).fillMaxHeight(), go)
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    MaintenanceCard(vm, trips)
+                    Spacer(Modifier.weight(1f))
+                    MusicBar(vm)
+                }
+            }
+            4 -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                CarCard(vm, s, cfg, trips.a, Modifier.weight(1f).fillMaxWidth(), go)
+                Row(Modifier.fillMaxWidth().height(250.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    DestinationsCard(cfg, Modifier.weight(1f).fillMaxHeight())
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+                        MaintenanceCard(vm, trips)
+                        MusicBar(vm)
+                    }
+                }
+            }
+            5 -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                CarCard(vm, s, cfg, trips.a, Modifier.weight(1f).fillMaxWidth(), go)
                 MusicBar(vm)
+            }
+            else -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // right side (RTL start): the car
+                CarCard(vm, s, cfg, trips.a, Modifier.weight(1.25f).fillMaxHeight(), go)
+                // left side: destinations + music
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    DestinationsCard(cfg, Modifier.weight(1f))
+                    MaintenanceCard(vm, trips)
+                    MusicBar(vm)
+                }
             }
         }
         Dock(vm, go)
     }
+
+    if (picker) HomeStylePicker(style, { i -> vm.update { c -> c.copy(homeStyle = i) }; picker = false }) { picker = false }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun HomeStylePicker(selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.panel,
+        title = { Text("أنماط القائمة الرئيسية", color = p.text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HOME_STYLES.forEachIndexed { i, (name, desc) ->
+                    val sel = i == selected
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (sel) p.accent.copy(alpha = 0.18f) else p.panelAlt)
+                        .border(1.dp, if (sel) p.accent else p.border, RoundedCornerShape(16.dp)).clickable { onPick(i) }.padding(14.dp)) {
+                        Text("${i + 1}. $name", color = if (sel) p.accent else p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(desc, color = p.textDim, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onDismiss) { Text("إغلاق", color = p.accent) } }
+    )
 }
 
 // ------------------------------------------------------------ top bar
 
 @Composable
-fun TopBar(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDateTime, onSettings: () -> Unit) {
+fun TopBar(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDateTime, onStyles: () -> Unit, onSettings: () -> Unit) {
     val p = LocalPalette.current
     val next = remember(now.minute, cfg.cityId) { vm.nextPrayer(cfg.cityId) }
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Chip("أنماط", Icons.Rounded.Palette, p.accent, onClick = onStyles)
         // clock + dates (right side)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(horizontalAlignment = Alignment.End) {

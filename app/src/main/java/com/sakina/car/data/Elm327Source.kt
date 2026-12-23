@@ -165,7 +165,7 @@ class Elm327Source(
                 val now = System.currentTimeMillis()
                 if (wantRescan || now - lastDtcScan > 30_000) {
                     wantRescan = false; lastDtcScan = now
-                    val mil = readMil(); val d = readDtcs()
+                    val mil = readMil(); val d = readDtcs(mil)
                     u { it.copy(milOn = mil, dtcs = d) }
                 }
             },
@@ -233,29 +233,43 @@ class Elm327Source(
         return (b[0] and 0x80) != 0
     }
 
-    private fun readDtcs(): List<Dtc> {
-        val lines = send("03").filter { !it.contains("NO DATA", true) }
-        val bytes = ArrayList<Int>()
-        for (raw in lines) {
-            var l = raw.replace(" ", "").uppercase()
-            if (l.length == 3) continue                       // multi-frame length header such as 00A
-            l = l.replace(Regex("^[0-9A-F]:"), "")            // multi-frame labels 0: 1: 2:
-            l.chunked(2).filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }.forEach { bytes.add(it) }
-        }
-        val i = bytes.indexOf(0x43)
-        if (i < 0) return emptyList()
-        var data = bytes.drop(i + 1)
-        if (data.isNotEmpty() && data.size % 2 == 1) data = data.drop(1)   // CAN count byte
-        val out = ArrayList<Dtc>()
-        data.chunked(2).forEach { p ->
-            if (p.size == 2 && !(p[0] == 0 && p[1] == 0)) {
-                val letter = "PCBU"[(p[0] shr 6) and 3]
-                val d1 = (p[0] shr 4) and 3
-                val code = "%c%d%X%02X".format(letter, d1, p[0] and 0xF, p[1])
-                out.add(DtcDescriptions.describe(code))
+    private var pendingCodes: Set<String> = emptySet()
+
+    private fun hexBytes(h: String): List<Int> = h.chunked(2).filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }
+
+    /**
+     * Stored fault codes (mode 03). Only clean hex lines are used (adapter messages like "UNABLE TO CONNECT" or "CAN ERROR"
+     * can look like hex and used to create fake codes), only engine/transmission "P" codes are kept (mode 03 is the emissions
+     * list; fake C/B/U codes were showing a false ABS fault), and without the check-engine light a code must show up in two
+     * scans in a row before it is reported.
+     */
+    private fun readDtcs(mil: Boolean): List<Dtc> {
+        val lines = send("03").map { it.replace(" ", "").uppercase() }
+            .filter { it.isNotEmpty() && it.all { ch -> ch in '0'..'9' || ch in 'A'..'F' || ch == ':' } }
+        val label = Regex("^[0-9A-F]:")
+        val labelled = lines.filter { label.containsMatchIn(it) }
+        val frames = ArrayList<List<Int>>()
+        if (labelled.isNotEmpty()) frames.add(hexBytes(labelled.joinToString("") { it.substring(2) }))
+        lines.filter { !label.containsMatchIn(it) && it.length > 3 }.forEach { frames.add(hexBytes(it)) }
+
+        val found = LinkedHashSet<String>()
+        for (f in frames) {
+            if (f.isEmpty() || f[0] != 0x43) continue
+            var data = f.drop(1)
+            if (data.size % 2 == 1) data = data.drop(1)                    // CAN count byte
+            data.chunked(2).forEach { p ->
+                if (p.size == 2 && !(p[0] == 0 && p[1] == 0)) {
+                    val letter = "PCBU"[(p[0] shr 6) and 3]
+                    if (letter == 'P') {
+                        val d1 = (p[0] shr 4) and 3
+                        found.add("%c%d%X%02X".format(letter, d1, p[0] and 0xF, p[1]))
+                    }
+                }
             }
         }
-        return out.distinctBy { it.code }
+        val confirmed = if (mil) found else found.filter { it in pendingCodes }.toSet()
+        pendingCodes = found
+        return confirmed.map { DtcDescriptions.describe(it) }
     }
 
     private fun readVin(): String? {

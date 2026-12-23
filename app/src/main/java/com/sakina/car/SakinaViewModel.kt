@@ -28,6 +28,8 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _track = MutableStateFlow<MediaControl.Track?>(null)
     val track: StateFlow<MediaControl.Track?> = _track.asStateFlow()
+    private val _bt = MutableStateFlow<String?>(null)
+    val btName: StateFlow<String?> = _bt.asStateFlow()
 
     data class Trips(val a: Double, val b: Double, val odo: Double)
     private val _trips = MutableStateFlow(settings.flow.value.let { Trips(it.tripA.toDouble(), it.tripB.toDouble(), maxOf(it.odoKm, it.odoBase.toFloat()).toDouble()) })
@@ -64,7 +66,7 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { while (true) { _now.value = LocalDateTime.now(); delay(1000) } }
-        viewModelScope.launch { while (true) { _track.value = MediaControl.current(getApplication()); delay(2000) } }
+        viewModelScope.launch { while (true) { _track.value = MediaControl.current(getApplication()); _bt.value = MediaControl.btName(getApplication()); delay(2000) } }
         viewModelScope.launch {
             var last = System.currentTimeMillis()
             while (true) {                                // trip distance by integrating speed

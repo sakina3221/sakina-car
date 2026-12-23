@@ -39,14 +39,16 @@ import kotlin.math.floor
 /** Names shown in the style picker. Index = SettingsData.gaugeStyle. 0..2 live in Cluster.kt, 3..12 are drawn here. */
 val GAUGE_STYLE_NAMES = listOf(
     "كلاسيك", "نيون", "رياضي",
-    "حلقات", "رقمي", "نصف دائرة", "HUD", "إشعاع", "متداخل", "تناظري", "سباق", "توهج", "ثلاثي"
+    "حلقات", "رقمي", "نصف دائرة", "HUD", "إشعاع", "متداخل", "تناظري", "سباق", "توهج", "ثلاثي", "تويوتا"
 )
 
 /** Everything a gauge style needs. [sp] / [rp] are smoothed 0..1 values (speed 0..260 km/h, rpm 0..8000), read inside draw blocks. */
 class GaugeData(
     val sp: () -> Float, val rp: () -> Float,
     val speed: Int, val rpm: Int, val fuel: Int?, val cool: Int?,
-    val over: Boolean, val fuelColor: Color, val coolColor: Color, val ring: Color
+    val over: Boolean, val fuelColor: Color, val coolColor: Color, val ring: Color,
+    val ambient: Int? = null, val clock: String = "", val tripKm: Double = 0.0, val tripTime: String = "00:00",
+    val gear: String = "P", val l100: Double? = null
 ) {
     val fuelF: Float get() = ((fuel ?: 0) / 100f).coerceIn(0f, 1f)
     val coolF: Float get() = (((cool ?: 50) - 50) / 70f).coerceIn(0f, 1f)
@@ -141,6 +143,7 @@ fun ExtraGauge(style: Int, g: GaugeData, msg: @Composable (Modifier, Boolean) ->
         9 -> RetroStyle(g, msg)
         10 -> RaceStyle(g, msg)
         11 -> GlowStyle(g, msg)
+        13 -> ToyotaStyle(g, msg)
         else -> TripleStyle(g, msg)
     }
 }
@@ -541,5 +544,119 @@ private fun TripleStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Un
                 msg(Modifier.fillMaxWidth().height(d * 0.30f), true)
             }
         }
+    }
+}
+
+
+// ------------------------------------------------------------------ 13: Toyota (two big blue dials, speed + gear in the middle)
+
+private val TOY_BLUE = Color(0xFF2E66E8)
+private val TOY_BLUE_HI = Color(0xFF9CCBFF)
+private val TOY_RED = Color(0xFFE5322D)
+
+private fun DrawScope.toyDial(c: Offset, r: Float, frac: Float, n: Int, labelOf: (Int) -> String, redFrom: Float) {
+    val tl = Offset(c.x - r, c.y - r)
+    // soft blue glow inside the dial
+    drawCircle(Brush.radialGradient(listOf(Color.Transparent, Color(0x331E50C8)), center = c, radius = r), r, c)
+    // blue band (dim) + lit part up to the needle
+    val bw = r * 0.07f
+    val br = r * 0.93f
+    val btl = Offset(c.x - br, c.y - br)
+    drawArc(Color(0xFF14337F), 135f, 270f, false, btl, Size(br * 2, br * 2), style = Stroke(bw))
+    drawArc(TOY_BLUE, 135f, 270f * frac.coerceIn(0f, 1f), false, btl, Size(br * 2, br * 2), style = Stroke(bw))
+    drawArc(TOY_BLUE_HI.copy(alpha = 0.9f), 135f, 270f, false, Offset(c.x - r * 0.985f, c.y - r * 0.985f), Size(r * 1.97f, r * 1.97f), style = Stroke(r * 0.012f))
+    // red zone
+    if (redFrom < 1f) drawArc(TOY_RED, 135f + 270f * redFrom, 270f * (1f - redFrom), false, Offset(c.x - r * 1.04f, c.y - r * 1.04f), Size(r * 2.08f, r * 2.08f), style = Stroke(r * 0.03f))
+    // ticks + numbers
+    for (i in 0..n) {
+        val f = i / n.toFloat()
+        val a = 135f + 270f * f
+        val red = f >= redFrom - 0.001f && redFrom < 1f
+        drawLine(if (red) TOY_RED else Color.White.copy(alpha = 0.9f), pt(c, a, r * 1.03f), pt(c, a, r * 1.09f), r * 0.012f)
+        if (i < n) for (k in 1..3) {
+            val a2 = 135f + 270f * (i + k / 4f) / n
+            drawLine(Color.White.copy(alpha = 0.45f), pt(c, a2, r * 1.03f), pt(c, a2, r * 1.06f), r * 0.007f)
+        }
+        val lp = pt(c, a, r * 0.80f)
+        text(labelOf(i), lp.x, lp.y + r * 0.035f, r * 0.095f, if (red) TOY_RED else Color.White.copy(alpha = 0.92f))
+    }
+    // needle
+    val na = 135f + 270f * frac.coerceIn(0f, 1f)
+    drawLine(TOY_BLUE_HI.copy(alpha = 0.25f), pt(c, na, r * 0.58f), pt(c, na, r * 0.97f), r * 0.05f, StrokeCap.Round)
+    drawLine(Color.White, pt(c, na, r * 0.58f), pt(c, na, r * 0.97f), r * 0.022f, StrokeCap.Round)
+}
+
+private fun DrawScope.toyBox(x: Float, y: Float, w: Float, h: Float, label: String, value: String, r: Float) {
+    drawRoundRect(Color(0xFF0A0D14), Offset(x, y), Size(w, h), CornerRadius(r * 0.03f))
+    drawRoundRect(Color.White.copy(alpha = 0.12f), Offset(x, y), Size(w, h), CornerRadius(r * 0.03f), style = Stroke(r * 0.006f))
+    text(label, x + w * 0.05f, y + h * 0.40f, r * 0.072f, Color.White, bold = true, align = android.graphics.Paint.Align.LEFT)
+    text(value, x + w * 0.95f, y + h * 0.84f, r * 0.095f, Color.White, bold = true, align = android.graphics.Paint.Align.RIGHT)
+}
+
+@Composable
+private fun ToyotaStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Unit) {
+    val p = LocalPalette.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mh = maxHeight; val mw = maxWidth
+        Canvas(Modifier.fillMaxSize()) {
+            val W = this.size.width; val H = this.size.height
+            val r = minOf(H * 0.40f, W * 0.205f)
+            val cy = H * 0.54f
+            val cl = Offset(W * 0.215f, cy)
+            val cr = Offset(W * 0.785f, cy)
+            val dim = Color.White.copy(alpha = 0.62f)
+
+            // blue haze through the middle
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x663D7BFF), Color.Transparent), W * 0.28f, W * 0.72f), Offset(W * 0.28f, H * 0.455f), Size(W * 0.44f, H * 0.03f))
+
+            // left: tachometer 0..7 (x1000 r/min)
+            toyDial(cl, r, (g.rp() * 8f / 7f), 7, { it.toString() }, 6f / 7f)
+            text("x1000", cl.x + r * 0.93f, cl.y + r * 0.80f, r * 0.06f, dim)
+            text("r/min", cl.x + r * 0.93f, cl.y + r * 0.88f, r * 0.06f, dim)
+            // fuel economy
+            val l100 = g.l100
+            val eco = ((l100 ?: 0.0) / 40.0).toFloat().coerceIn(0f, 1f)
+            val bx = cl.x - r * 0.30f; val bw = r * 0.60f; val by = cl.y - r * 0.18f
+            drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(bx, by), Size(bw, r * 0.03f), CornerRadius(r * 0.015f))
+            drawRoundRect(Color.White, Offset(bx, by), Size(bw * eco, r * 0.03f), CornerRadius(r * 0.015f))
+            text("0", bx, by - r * 0.04f, r * 0.055f, dim); text("20", bx + bw / 2, by - r * 0.04f, r * 0.055f, dim); text("40", bx + bw, by - r * 0.04f, r * 0.055f, dim)
+            text("Fuel Economy", cl.x, cl.y + r * 0.04f, r * 0.075f, Color.White, bold = true)
+            text(l100?.let { "%.1f".format(it) } ?: "--.-", cl.x - r * 0.08f, cl.y + r * 0.20f, r * 0.12f, Color.White, bold = true)
+            text("L/100km", cl.x + r * 0.30f, cl.y + r * 0.20f, r * 0.065f, dim)
+            // coolant C ... H
+            val tx = cl.x - r * 0.34f; val tw = r * 0.62f; val ty = cl.y + r * 0.62f
+            text("C", tx - r * 0.09f, ty + r * 0.03f, r * 0.065f, dim); text("H", tx + tw + r * 0.09f, ty + r * 0.03f, r * 0.065f, dim)
+            drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(tx, ty), Size(tw, r * 0.035f), CornerRadius(r * 0.017f))
+            drawRoundRect(g.coolColor, Offset(tx, ty), Size(tw * g.coolF, r * 0.035f), CornerRadius(r * 0.017f))
+            text(g.coolText, cl.x, ty + r * 0.15f, r * 0.07f, Color.White)
+
+            // right: speedometer 0..260
+            toyDial(cr, r, g.sp(), 13, { (it * 20).toString() }, 2f)
+            text("km/h", cr.x + r * 0.93f, cr.y + r * 0.84f, r * 0.06f, dim)
+            text("Drive Info", cr.x, cr.y - r * 0.40f, r * 0.08f, Color.White, bold = true)
+            val boxW = r * 0.92f; val boxH = r * 0.22f; val boxX = cr.x - boxW / 2
+            toyBox(boxX, cr.y - r * 0.33f, boxW, boxH, "Trip Distance", "%.1f km".format(g.tripKm), r)
+            toyBox(boxX, cr.y - r * 0.07f, boxW, boxH, "Trip Time", g.tripTime, r)
+            // fuel: icon, text, 5 segments
+            val low = (g.fuel ?: 100) < 15
+            val fy = cr.y + r * 0.40f
+            drawRoundRect(Color(0xFFFF8A1F), Offset(cr.x - r * 0.40f, fy - r * 0.07f), Size(r * 0.075f, r * 0.10f), CornerRadius(r * 0.012f))
+            text(if (low) "Refuel" else "Fuel ${g.fuelText}", cr.x + r * 0.08f, fy + r * 0.02f, r * 0.09f, Color.White, bold = true)
+            val sx = cr.x - r * 0.34f; val sw = r * 0.68f; val sy = cr.y + r * 0.60f
+            text("E", sx - r * 0.08f, sy + r * 0.03f, r * 0.06f, dim); text("F", sx + sw + r * 0.08f, sy + r * 0.03f, r * 0.06f, dim)
+            val lit = kotlin.math.ceil(g.fuelF * 5f).toInt()
+            for (i in 0 until 5) {
+                val segW = sw / 5f - r * 0.012f
+                drawRoundRect(if (i < lit) g.fuelColor else Color.White.copy(alpha = 0.22f), Offset(sx + i * sw / 5f, sy), Size(segW, r * 0.035f), CornerRadius(r * 0.01f))
+            }
+
+            // middle: ambient + clock on top, big speed, gear
+            text(g.ambient?.let { "$it°C" } ?: "--°C", W * 0.375f, H * 0.12f, r * 0.12f, Color.White)
+            text(g.clock, W * 0.625f, H * 0.12f, r * 0.12f, Color.White)
+            text(g.speed.toString(), W / 2, H * 0.38f, r * 0.56f, if (g.over) p.bad else Color.White)
+            text("km/h", W / 2, H * 0.455f, r * 0.075f, dim)
+            text(g.gear, W / 2, H * 0.56f, r * 0.20f, Color.White)
+        }
+        msg(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).width(mw * 0.24f).height(mh * 0.27f), true)
     }
 }

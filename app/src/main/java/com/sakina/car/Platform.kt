@@ -26,18 +26,37 @@ object MediaControl {
     fun next(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_NEXT)
     fun previous(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
-    data class Track(val title: String, val artist: String, val playing: Boolean)
+    data class Track(
+        val title: String, val artist: String, val playing: Boolean,
+        val album: String = "", val app: String = "", val art: android.graphics.Bitmap? = null,
+        val posMs: Long = 0, val durMs: Long = 0, val stamp: Long = android.os.SystemClock.elapsedRealtime()
+    )
+
+    /** Name of the connected Bluetooth audio device (phone, headset...), or null. */
+    fun btName(ctx: Context): String? = try {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val all = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) + am.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        all.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            ?.productName?.toString()?.takeIf { it.isNotBlank() }
+    } catch (e: Exception) { null }
 
     /** Needs the user to enable Sakina Car under "Notification access". Returns null otherwise. */
     fun current(ctx: Context): Track? = try {
         val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         val c = msm.getActiveSessions(ComponentName(ctx, MediaListener::class.java)).firstOrNull()
         val md = c?.metadata
-        if (c == null || md == null) null else Track(
-            md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
-            md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
-            c.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
-        )
+        if (c == null || md == null) null else {
+            val st = c.playbackState
+            val appName = try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(c.packageName, 0)).toString() } catch (e: Exception) { "" }
+            Track(
+                md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: "",
+                md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: "",
+                st?.state == android.media.session.PlaybackState.STATE_PLAYING,
+                md.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "", appName,
+                md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+                st?.position ?: 0L, md.getLong(MediaMetadata.METADATA_KEY_DURATION)
+            )
+        }
     } catch (e: SecurityException) { null } catch (e: Exception) { null }
 }
 
@@ -87,7 +106,15 @@ object Launcher {
         if (!start(ctx, Intent(Intent.ACTION_VOICE_COMMAND))) toast(ctx, "المساعد الصوتي غير متوفر")
     }
 
+    fun openBluetoothSettings(ctx: Context) {
+        if (!start(ctx, Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))) toast(ctx, "تعذر فتح إعدادات البلوتوث")
+    }
+
+    /** Set by MainActivity: opens the built-in music screen instead of another app. */
+    var inAppMusic: (() -> Unit)? = null
+
     fun music(ctx: Context) {
+        inAppMusic?.let { it(); return }
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
         if (!start(ctx, i)) toast(ctx, "لا يوجد تطبيق موسيقى")
     }

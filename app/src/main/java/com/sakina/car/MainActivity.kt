@@ -83,7 +83,8 @@ fun SakinaApp(vm: SakinaViewModel) {
 
     // settings are locked while the car is moving
     LaunchedEffect(s.speedKmh) { if (screen == Screen.SETTINGS && s.speedKmh > 5) screen = Screen.HOME }
-    BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
+    SideEffect { Launcher.inAppMusic = { screen = Screen.MUSIC } }
+    BackHandler(enabled = screen != Screen.HOME && screen != Screen.MUSIC) { screen = Screen.HOME }
 
     CompositionLocalProvider(LocalPalette provides palette, LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(
@@ -99,6 +100,7 @@ fun SakinaApp(vm: SakinaViewModel) {
                     Screen.STATUS -> StatusScreen(vm, back)
                     Screen.SETTINGS -> SettingsScreen(vm, back)
                     Screen.CAMERA -> CameraScreen(vm, back)
+                    Screen.MUSIC -> MusicScreen(vm, back)
                     Screen.MORE, Screen.REMINDERS -> MoreScreen(vm, back)
                 }
             }
