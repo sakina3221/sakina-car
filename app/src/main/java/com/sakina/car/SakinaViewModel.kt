@@ -166,14 +166,22 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
     private var wasConnected = false
     private var wasRunning = false
     private var lastDuaAt = 0L
+    private var duaDone = false
+    private var offSince = 0L
     private var bellArmed = true
 
     private fun evaluateSounds(s: VehicleState, cfg: SettingsData) {
         val app = getApplication<Application>()
         val running = s.connected && s.rpm > 300
         val started = (s.connected && !wasConnected) || (running && !wasRunning)
-        if (started && cfg.duaOn && System.currentTimeMillis() - lastDuaAt > 120_000) {
-            lastDuaAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        // the dua is said once when the car is started; stopping and moving again (or a dropped connection) never repeats it.
+        // Only after the car stayed off for 30 minutes does the next start say it again.
+        if (running) { if (offSince > 0 && now - offSince > 30 * 60_000) duaDone = false; offSince = 0 }
+        else if (offSince == 0L) offSince = now
+        if (started && cfg.duaOn && !duaDone) {
+            duaDone = true
+            lastDuaAt = now
             Sounds.dua(app)
         }
         wasConnected = s.connected

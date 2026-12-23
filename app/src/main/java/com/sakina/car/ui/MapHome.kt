@@ -14,6 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +28,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +60,7 @@ import com.sakina.car.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
@@ -101,6 +113,13 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
     var shops by remember { mutableStateOf<List<Overpass.Shop>>(emptyList()) }
     var here by remember { mutableStateOf<LL?>(null) }
     var dest by remember { mutableStateOf<LL?>(null) }
+    var bearing by remember { mutableStateOf(0f) }
+    var tilt by remember { mutableStateOf(0f) }
+    var q by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Geocode.Place>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     var route by remember { mutableStateOf<Routing.Route?>(null) }
     var routing by remember { mutableStateOf(false) }
     var navigating by remember { mutableStateOf(false) }
@@ -119,7 +138,7 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
     DisposableEffect(granted) {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val l = object : LocationListener {
-            override fun onLocationChanged(loc: Location) { here = LL(loc.latitude, loc.longitude) }
+            override fun onLocationChanged(loc: Location) { here = LL(loc.latitude, loc.longitude); if (loc.hasBearing() && loc.speed > 1f) bearing = loc.bearing }
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
             @Deprecated("old API levels still call it")
@@ -197,13 +216,16 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
             if (offCount >= 4) { offCount = 0; rerouteTick++ }
         } else offCount = 0
     }
+    // picking a destination tips the map into a 3D view from behind; two fingers (drag up/down) change the angle
+    LaunchedEffect(dest) { tilt = if (dest != null) 45f else 0f }
+    LaunchedEffect(navigating) { if (navigating) tilt = 60f }
     // before "start" the map shows the whole route, after it the map follows the car
     LaunchedEffect(navigating) { if (navigating) follow = true }
 
     Box(Modifier.fillMaxSize()) {
         if (useGoogle) GoogleBackground(here, follow, night, showTraffic, granted, LL(city.lat, city.lng), zoomCh, centerCh)
         else OsmBackground(ctx.getString(R.string.maptiler_key), here, follow && (dest == null || navigating), night, satellite, shops, LL(city.lat, city.lng), zoomCh, centerCh,
-            route, dest, navigating) { if (!navigating) dest = it }
+            route, dest, navigating, bearing, tilt, { tilt = it }) { if (!navigating) { dest = it; results = emptyList() } }
 
         // top bar on a soft panel so it stays readable over the map
         Box(Modifier.align(Alignment.TopCenter).padding(horizontal = 22.dp, vertical = 12.dp).fillMaxWidth()
@@ -222,21 +244,80 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
             }
         }
 
-        // map controls
-        Column(Modifier.align(Alignment.CenterEnd).padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MapBtn(Icons.Rounded.Add, false) { zoomCh.trySend(1) }
-            MapBtn(Icons.Rounded.Remove, false) { zoomCh.trySend(-1) }
-            MapBtn(Icons.Rounded.MyLocation, follow) { follow = !follow; if (follow) centerCh.trySend(Unit) }
-            MapBtn(Icons.Rounded.Layers, satellite) { satellite = !satellite }
-            MapBtn(Icons.Rounded.DarkMode, night && !satellite) { night = !night }
-            MapBtn(Icons.Rounded.Traffic, showTraffic && useGoogle) {
-                if (useGoogle) showTraffic = !showTraffic
-                else Toast.makeText(ctx, "الزحمة تحتاج خريطة قوقل (ضع مفتاح قوقل في maps_key.xml)", Toast.LENGTH_LONG).show()
+        // place search (type a name like "مكتبة جرير الرياض")
+        if (!navigating) Column(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 98.dp).width(480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            fun doSearch() {
+                val t = q.trim(); if (t.isEmpty()) return
+                focus.clearFocus(); searching = true
+                scope.launch {
+                    val key = ctx.getString(R.string.maptiler_key)
+                    val r = withContext(Dispatchers.IO) { Geocode.search(t, key, here?.lat ?: city.lat, here?.lng ?: city.lng) }
+                    searching = false; results = r
+                    if (r.isEmpty()) Toast.makeText(ctx, "ما لقيت نتائج، جرّب تكتب اسم المدينة مع المكان", Toast.LENGTH_LONG).show()
+                }
             }
-            MapBtn(Icons.Rounded.Storefront, showShops && !useGoogle) {
-                if (useGoogle) Toast.makeText(ctx, "أسماء المحلات ظاهرة على خريطة قوقل نفسها", Toast.LENGTH_SHORT).show() else showShops = !showShops
+            val pill = RoundedCornerShape(32.dp)
+            Row(Modifier.fillMaxWidth().height(64.dp).shadow(14.dp, pill).clip(pill).background(p.panel.copy(alpha = 0.96f)).border(1.dp, p.border, pill).padding(start = 20.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.Place, null, tint = p.accent, modifier = Modifier.size(28.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (q.isEmpty()) Text("إلى أين تريد الذهاب؟ مثال: مكتبة جرير الرياض", color = p.textDim, fontSize = 16.sp, maxLines = 1)
+                    BasicTextField(value = q, onValueChange = { q = it }, singleLine = true, textStyle = TextStyle(color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                        cursorBrush = SolidColor(p.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { doSearch() }), modifier = Modifier.fillMaxWidth())
+                }
+                if (q.isNotEmpty()) Box(Modifier.size(36.dp).clip(CircleShape).background(p.text.copy(alpha = 0.10f)).clickable { q = ""; results = emptyList() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, null, tint = p.text, modifier = Modifier.size(20.dp))
+                }
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accent, p.accent2))).clickable { doSearch() }, contentAlignment = Alignment.Center) {
+                    if (searching) Text("…", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) else Icon(Icons.Rounded.Search, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                }
             }
-            MapBtn(Icons.Rounded.Speed, showSpeed) { showSpeed = !showSpeed }
+            if (results.isNotEmpty()) {
+                val card = RoundedCornerShape(26.dp)
+                Column(Modifier.fillMaxWidth().shadow(14.dp, card).clip(card).background(p.panel.copy(alpha = 0.97f)).border(1.dp, p.border, card)) {
+                    results.forEachIndexed { i, r ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(p.border))
+                        Row(Modifier.fillMaxWidth().clickable { dest = LL(r.lat, r.lng); results = emptyList(); follow = false }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Place, null, tint = p.accent, modifier = Modifier.size(24.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(r.addr, color = p.textDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.Rounded.Directions, null, tint = p.accent, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // map controls, in three glass groups
+        Column(Modifier.align(Alignment.CenterEnd).padding(end = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            MapGroup {
+                MapBtn(Icons.Rounded.Add, false) { zoomCh.trySend(1) }
+                MapBtn(Icons.Rounded.Remove, false) { zoomCh.trySend(-1) }
+            }
+            MapGroup {
+                MapBtn(Icons.Rounded.MyLocation, follow) { follow = !follow; if (follow) centerCh.trySend(Unit) }
+                MapBtn(Icons.Rounded.ThreeDRotation, tilt > 1f && !useGoogle) {
+                    if (useGoogle) Toast.makeText(ctx, "العرض ثلاثي الأبعاد على خريطة OSM", Toast.LENGTH_SHORT).show() else tilt = if (tilt > 1f) 0f else 55f
+                }
+                MapBtn(Icons.Rounded.Layers, satellite) { satellite = !satellite }
+                MapBtn(Icons.Rounded.DarkMode, night && !satellite) { night = !night }
+            }
+            MapGroup {
+                MapBtn(Icons.Rounded.Storefront, showShops && !useGoogle) {
+                    if (useGoogle) Toast.makeText(ctx, "أسماء المحلات ظاهرة على خريطة قوقل نفسها", Toast.LENGTH_SHORT).show() else showShops = !showShops
+                }
+                MapBtn(Icons.Rounded.Speed, showSpeed) { showSpeed = !showSpeed }
+                MapBtn(Icons.Rounded.Traffic, showTraffic && useGoogle) {
+                    if (useGoogle) showTraffic = !showTraffic
+                    else Toast.makeText(ctx, "الزحمة تحتاج خريطة قوقل (ضع مفتاح قوقل في maps_key.xml)", Toast.LENGTH_LONG).show()
+                }
+            }
         }
 
         // speed + street limit
@@ -312,20 +393,27 @@ private fun GoogleBackground(here: LL?, follow: Boolean, night: Boolean, traffic
 
 @Composable
 private fun OsmBackground(key: String, here: LL?, follow: Boolean, night: Boolean, satellite: Boolean, shops: List<Overpass.Shop>, start: LL, zoomCh: Channel<Int>, centerCh: Channel<Unit>,
-                          route: Routing.Route?, dest: LL?, navigating: Boolean, onTap: (LL) -> Unit) {
+                          route: Routing.Route?, dest: LL?, navigating: Boolean, bearing: Float, tilt: Float, onTilt: (Float) -> Unit, onTap: (LL) -> Unit) {
     var mv by remember { mutableStateOf<MapView?>(null) }
+    val tiltNow = rememberUpdatedState(tilt)
+    val tiltCb = rememberUpdatedState(onTilt)
     val tapCb = rememberUpdatedState(onTap)
     val line = remember { Polyline().apply { outlinePaint.color = 0xFF2F7BFF.toInt(); outlinePaint.strokeWidth = 16f; outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND } }
     val flag = remember { mutableStateOf<org.osmdroid.views.overlay.Marker?>(null) }
     val me = remember { mutableStateOf<org.osmdroid.views.overlay.Marker?>(null) }
     val pins = remember { mutableListOf<org.osmdroid.views.overlay.Marker>() }
 
-    LaunchedEffect(here, follow, mv) {
+    val ctx = LocalContext.current
+    LaunchedEffect(here, follow, mv, bearing, navigating) {
         val m = mv ?: return@LaunchedEffect
         val h = here ?: return@LaunchedEffect
         val pt = GeoPoint(h.lat, h.lng)
-        val marker = me.value ?: org.osmdroid.views.overlay.Marker(m).also { it.title = "موقعي"; m.overlays.add(it); me.value = it }
+        val marker = me.value ?: org.osmdroid.views.overlay.Marker(m).also {
+            it.icon = meIcon(ctx); it.setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_CENTER)
+            it.setOnMarkerClickListener { _, _ -> true }; m.overlays.add(it); me.value = it
+        }
         marker.position = pt
+        marker.rotation = if (navigating) 0f else bearing   // while navigating the map turns with the car, so the arrow stays pointing up
         if (follow) m.controller.animateTo(pt)
         m.invalidate()
     }
@@ -347,8 +435,10 @@ private fun OsmBackground(key: String, here: LL?, follow: Boolean, night: Boolea
     }
     DisposableEffect(Unit) { onDispose { mv?.onDetach() } }
 
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+    val sw = maxWidth; val sh = maxHeight
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.offset(y = sh * 0.10f).requiredSize(sw * 1.8f, sh * 2.2f),
         factory = { c ->
             Configuration.getInstance().apply {
                 userAgentValue = c.packageName
@@ -365,26 +455,68 @@ private fun OsmBackground(key: String, here: LL?, follow: Boolean, night: Boolea
                     override fun singleTapConfirmedHelper(p: GeoPoint): Boolean { tapCb.value(LL(p.latitude, p.longitude)); return true }
                     override fun longPressHelper(p: GeoPoint): Boolean { tapCb.value(LL(p.latitude, p.longitude)); return true }
                 }))
+                setOnTouchListener(object : android.view.View.OnTouchListener {
+                    var startY = 0f; var startD = 0f; var lastY = 0f; var tiltMode = false
+                    override fun onTouch(v: android.view.View, ev: android.view.MotionEvent): Boolean {
+                        if (ev.pointerCount != 2) { tiltMode = false; return false }
+                        val y = (ev.getY(0) + ev.getY(1)) / 2f
+                        val d = Math.hypot((ev.getX(0) - ev.getX(1)).toDouble(), (ev.getY(0) - ev.getY(1)).toDouble()).toFloat()
+                        when (ev.actionMasked) {
+                            android.view.MotionEvent.ACTION_POINTER_DOWN -> { startY = y; startD = d; lastY = y; tiltMode = false }
+                            android.view.MotionEvent.ACTION_MOVE -> {
+                                if (!tiltMode && Math.abs(y - startY) > 26f && Math.abs(d - startD) < 22f) { tiltMode = true; lastY = y }
+                                if (tiltMode) {
+                                    tiltCb.value((tiltNow.value - (y - lastY) * 0.12f).coerceIn(0f, 70f))
+                                    lastY = y
+                                    return true
+                                }
+                            }
+                        }
+                        return tiltMode
+                    }
+                })
                 mv = this
             }
         },
         update = { v ->
             val sig = "$night$satellite"
             if (v.tag != sig) { v.setTileSource(tileSource(key, night, satellite)); v.tag = sig }
+            applyTilt(v, tilt)
+            v.mapOrientation = if (navigating) -bearing else 0f
             v.invalidate()
         }
     )
+    }
+}
+
+/** Perspective tilt (0 = from above, up to ~70 = looking forward like a navigation view). The direction is checked on the real matrix so it always leans the right way. */
+private fun applyTilt(v: android.view.View, t: Float) {
+    if (v.width == 0 || v.height == 0) return
+    v.pivotX = v.width / 2f; v.pivotY = v.height / 2f
+    v.cameraDistance = v.height * 2.5f
+    v.rotationX = t
+    if (t > 1f) {
+        val pts = floatArrayOf(0f, 0f, v.width.toFloat(), 0f, 0f, v.height.toFloat(), v.width.toFloat(), v.height.toFloat())
+        v.matrix.mapPoints(pts)
+        if (pts[2] - pts[0] > pts[6] - pts[4]) v.rotationX = -t   // top must be the narrow (far) edge
+    }
+}
+
+@Composable
+private fun MapGroup(content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    val sh = RoundedCornerShape(30.dp)
+    Column(Modifier.shadow(12.dp, sh).clip(sh).background(p.panel.copy(alpha = 0.94f)).border(1.dp, p.border, sh).padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
 }
 
 @Composable
 private fun MapBtn(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Box(Modifier.size(54.dp).clip(CircleShape).background(if (on) p.accent else p.panel.copy(alpha = 0.92f)).border(1.dp, p.border, CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = if (on) Color.White else p.text, modifier = Modifier.size(28.dp))
+    Box(Modifier.size(48.dp).clip(CircleShape).background(if (on) p.accent else Color.Transparent).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = if (on) Color.White else p.text, modifier = Modifier.size(27.dp))
     }
 }
-
 
 private fun distText(m: Double): String = if (m >= 1000) "%.1f كم".format(m / 1000) else "${(m / 10).toInt() * 10} م"
 private fun timeText(sec: Double): String { val m = Math.max(1, Math.round(sec / 60.0).toInt()); return if (m >= 60) "${m / 60} س ${m % 60} د" else "$m د" }
@@ -409,4 +541,22 @@ private fun RouteCard(loading: Boolean, remM: Double?, remS: Double, eta: String
             Text(if (navigating) "إنهاء" else "إلغاء", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
     }
+}
+
+
+/** Blue circle with a white arrow (like Google Maps), rotated by the driving direction. */
+private fun meIcon(ctx: Context): android.graphics.drawable.Drawable {
+    val d = ctx.resources.displayMetrics.density
+    val sz = (60 * d).toInt()
+    val bmp = android.graphics.Bitmap.createBitmap(sz, sz, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val pa = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val cx = sz / 2f; val cy = sz / 2f; val r = sz * 0.34f
+    pa.color = 0x332F7BFF; c.drawCircle(cx, cy, sz / 2f, pa)
+    pa.color = android.graphics.Color.WHITE; c.drawCircle(cx, cy, r + 3 * d, pa)
+    pa.color = 0xFF1A73E8.toInt(); c.drawCircle(cx, cy, r, pa)
+    val path = android.graphics.Path()
+    path.moveTo(cx, cy - r * 0.62f); path.lineTo(cx + r * 0.46f, cy + r * 0.50f); path.lineTo(cx, cy + r * 0.20f); path.lineTo(cx - r * 0.46f, cy + r * 0.50f); path.close()
+    pa.color = android.graphics.Color.WHITE; c.drawPath(path, pa)
+    return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
 }
