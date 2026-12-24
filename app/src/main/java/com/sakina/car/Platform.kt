@@ -40,6 +40,67 @@ object MediaControl {
             ?.productName?.toString()?.takeIf { it.isNotBlank() }
     } catch (e: Exception) { null }
 
+
+    // ---- cover fallback: metadata URIs, then iTunes lookup by title+artist (cached, loaded in background) ----
+    private val artCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+    private val artBusy = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val artPool = java.util.concurrent.Executors.newFixedThreadPool(2)
+
+    private fun decode(bytes: ByteArray): android.graphics.Bitmap? = try {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var sample = 1
+        while (o.outWidth / sample > 1024 || o.outHeight / sample > 1024) sample *= 2
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Throwable) { null }
+
+    private fun httpGet(u: String): ByteArray? = try {
+        val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 6000; c.readTimeout = 8000
+        c.inputStream.use { it.readBytes() }
+    } catch (e: Throwable) { null }
+
+    private fun loadUri(ctx: Context, u: String): android.graphics.Bitmap? {
+        val bytes = try {
+            if (u.startsWith("http://") || u.startsWith("https://")) httpGet(u)
+            else ctx.contentResolver.openInputStream(Uri.parse(u))?.use { it.readBytes() }
+        } catch (e: Throwable) { null }
+        return bytes?.let { decode(it) }
+    }
+
+    private fun itunes(title: String, artist: String): android.graphics.Bitmap? = try {
+        val q = java.net.URLEncoder.encode("$title $artist".trim(), "UTF-8")
+        val js = httpGet("https://itunes.apple.com/search?term=$q&entity=song&limit=1")?.toString(Charsets.UTF_8)
+        val res = org.json.JSONObject(js ?: "").getJSONArray("results")
+        if (res.length() == 0) null else {
+            val u = res.getJSONObject(0).optString("artworkUrl100", "").replace("100x100", "600x600")
+            if (u.isBlank()) null else httpGet(u)?.let { decode(it) }
+        }
+    } catch (e: Throwable) { null }
+
+    private fun coverFor(ctx: Context, md: MediaMetadata): android.graphics.Bitmap? {
+        val uri = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+            .firstNotNullOfOrNull { md.getString(it)?.takeIf { s -> s.isNotBlank() } }
+        val title = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
+        val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
+        if (title.isBlank()) return null
+        val key = if (uri != null) "u:$uri" else "t:$title|$artist"
+        artCache[key]?.let { return it }
+        if (artBusy.add(key)) {
+            val app = ctx.applicationContext
+            artPool.execute {
+                try {
+                    val b = (uri?.let { loadUri(app, it) }) ?: itunes(title, artist)
+                    if (b != null) artCache[key] = b
+                } finally {
+                    // allow a retry after a while if nothing was found
+                    if (!artCache.containsKey(key)) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ artBusy.remove(key) }, 60_000)
+                }
+            }
+        }
+        return null
+    }
+
     /** Needs the user to enable Sakina Car under "Notification access". Returns null otherwise. */
     fun current(ctx: Context): Track? = try {
         val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
@@ -53,7 +114,8 @@ object MediaControl {
                 md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: "",
                 st?.state == android.media.session.PlaybackState.STATE_PLAYING,
                 md.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "", appName,
-                md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+                md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                    ?: coverFor(ctx, md),
                 st?.position ?: 0L, md.getLong(MediaMetadata.METADATA_KEY_DURATION)
             )
         }

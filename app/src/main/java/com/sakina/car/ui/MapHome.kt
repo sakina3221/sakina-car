@@ -97,7 +97,7 @@ private data class LL(val lat: Double, val lng: Double)
  * (shop names, live traffic), otherwise the free OpenStreetMap map. The street speed limit comes from OpenStreetMap data.
  */
 @Composable
-fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDateTime, go: (Screen) -> Unit, onStyles: () -> Unit) {
+fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDateTime, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val useGoogle = remember { ctx.getString(R.string.google_maps_key).let { it.isNotBlank() && it != "YOUR_KEY_HERE" } }
@@ -222,19 +222,15 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
     // before "start" the map shows the whole route, after it the map follows the car
     LaunchedEffect(navigating) { if (navigating) follow = true }
 
-    Box(Modifier.fillMaxSize()) {
+    val frame = RoundedCornerShape(30.dp)
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+    Box(modifier.clip(frame).border(1.dp, p.border, frame)) {
         if (useGoogle) GoogleBackground(here, follow, night, showTraffic, granted, LL(city.lat, city.lng), zoomCh, centerCh)
         else OsmBackground(ctx.getString(R.string.maptiler_key), here, follow && (dest == null || navigating), night, satellite, shops, LL(city.lat, city.lng), zoomCh, centerCh,
             route, dest, navigating, bearing, tilt, { tilt = it }) { if (!navigating) { dest = it; results = emptyList() } }
 
-        // top bar on a soft panel so it stays readable over the map
-        Box(Modifier.align(Alignment.TopCenter).padding(horizontal = 22.dp, vertical = 12.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp)).background(p.panel.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 4.dp)) {
-            TopBar(vm, s, cfg, now, onStyles) { go(Screen.SETTINGS) }
-        }
-
         if (navigating && nt != null) {
-            Row(Modifier.align(Alignment.TopCenter).padding(top = 92.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF0F7A3E)).padding(horizontal = 20.dp, vertical = 10.dp),
+            Row(Modifier.align(Alignment.TopCenter).padding(top = 16.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF0F7A3E)).padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Icon(Icons.Rounded.Navigation, null, tint = Color.White, modifier = Modifier.size(34.dp))
                 Column {
@@ -245,7 +241,7 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
         }
 
         // place search (type a name like "مكتبة جرير الرياض")
-        if (!navigating) Column(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 98.dp).width(480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!navigating) Column(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 16.dp).width(460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             fun doSearch() {
                 val t = q.trim(); if (t.isEmpty()) return
                 focus.clearFocus(); searching = true
@@ -295,7 +291,7 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
         }
 
         // map controls, in three glass groups
-        Column(Modifier.align(Alignment.CenterEnd).padding(end = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             MapGroup {
                 MapBtn(Icons.Rounded.Add, false) { zoomCh.trySend(1) }
                 MapBtn(Icons.Rounded.Remove, false) { zoomCh.trySend(-1) }
@@ -321,7 +317,7 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
         }
 
         // speed + street limit
-        Row(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 128.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.clip(RoundedCornerShape(22.dp)).background(p.panel.copy(alpha = 0.92f)).padding(horizontal = 22.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val over = limit?.let { s.speedKmh > it } == true
                 Text(s.speedKmh.toString(), color = if (over) p.bad else p.text, fontSize = 64.sp, fontWeight = FontWeight.Black)
@@ -334,14 +330,13 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
             }
         }
 
-        // music + dock
-        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (dest != null) RouteCard(routing && route == null, if (route != null) remM else null, remS, etaText, navigating,
+        // route card (only while a destination is picked)
+        if (dest != null) Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 16.dp).widthIn(max = 620.dp)) {
+            RouteCard(routing && route == null, if (route != null) remM else null, remS, etaText, navigating,
                 onStart = { if (route != null) navigating = true },
                 onCancel = { navigating = false; dest = null; route = null })
-            else MusicBar(vm)
-            Dock(vm, go)
         }
+    }
     }
 }
 

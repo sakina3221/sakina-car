@@ -65,7 +65,11 @@ fun HomeScreen(vm: SakinaViewModel, go: (Screen) -> Unit) {
     val style = cfg.homeStyle.coerceIn(0, HOME_STYLES.lastIndex)
 
     if (style == 6) {
-        MapHome(vm, s, cfg, now, go) { picker = true }
+        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TopBar(vm, s, cfg, now, { picker = true }) { go(Screen.SETTINGS) }
+            MapHome(vm, s, cfg, now, Modifier.weight(1f).fillMaxWidth())
+            Dock(vm, go)
+        }
     } else Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         TopBar(vm, s, cfg, now, { picker = true }) { go(Screen.SETTINGS) }
         when (style) {
