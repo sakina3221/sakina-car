@@ -256,6 +256,35 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
 
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("كار بلاي")
+                var pick by remember { mutableStateOf(false) }
+                val pm = ctx.packageManager
+                val appName = remember(cfg.carplayPackage) { if (cfg.carplayPackage.isBlank()) "" else try { pm.getApplicationLabel(pm.getApplicationInfo(cfg.carplayPackage, 0)).toString() } catch (e: Exception) { cfg.carplayPackage } }
+                Text(if (cfg.carplayPackage.isBlank()) "لم يتم اختيار تطبيق: الزر يرسل وجهة 1 إلى جوالك" else "الزر يفتح: $appName", color = p.textDim, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("اختيار التطبيق", Icons.Rounded.Apps, p.accent, onClick = { pick = true })
+                    if (cfg.carplayPackage.isNotBlank()) Chip("إلغاء الاختيار", Icons.Rounded.Close, p.textDim, onClick = { vm.update { it.copy(carplayPackage = "") } })
+                }
+                if (pick) AppPickerDialog({ pkg -> vm.update { it.copy(carplayPackage = pkg) }; pick = false }) { pick = false }
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("ساهر")
+                SwitchRow("تنبيه الاقتراب من الكاميرا", "تنبيه وصوت قبل الكاميرا بالمسافة المحددة", cfg.saherOn) { v -> vm.update { it.copy(saherOn = v) } }
+                SwitchRow("صوت تحذير ساهر", "يشغّل الصوت مع التنبيه (يقدر يُقفل من شاشة ساهر)", cfg.saherSound) { v -> vm.update { it.copy(saherSound = v) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("تجربة الصوت", Icons.Rounded.NotificationsActive, p.accent, onClick = { com.sakina.car.Sounds.saher(ctx) })
+                }
+                ChoiceRow("مسافة التنبيه", listOf("300 م" to "300", "500 م" to "500", "800 م" to "800", "1000 م" to "1000"), cfg.saherDist.toString()) { v -> vm.update { it.copy(saherDist = v.toInt()) } }
+                TextRow("رابط مصدر بيانات موثوق (اختياري)", cfg.saherUrl, "ملف JSON أو CSV فيه خط العرض والطول") { v -> vm.update { it.copy(saherUrl = v.trim()) } }
+                Text("البيانات الافتراضية من OpenStreetMap. إذا عندك مصدر موثوق ضع رابطه هنا ويُدمج معها عند التحديث.", color = p.textDim, fontSize = 12.sp)
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("مواقيت الصلاة")
                 var open by remember { mutableStateOf(false) }
                 Chip("المدينة: ${Cities.byId(cfg.cityId).nameAr} — ${Cities.byId(cfg.cityId).country}", Icons.Rounded.Mosque, p.accent, onClick = { open = !open })
@@ -325,7 +354,7 @@ fun CameraScreen(vm: SakinaViewModel, back: () -> Unit) {
 // ------------------------------------------------------------ more: prayer times + reminders
 
 @Composable
-fun MoreScreen(vm: SakinaViewModel, back: () -> Unit) {
+fun MoreScreen(vm: SakinaViewModel, back: () -> Unit, go: (Screen) -> Unit = {}) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val cfg by vm.settings.flow.collectAsState()
@@ -338,6 +367,14 @@ fun MoreScreen(vm: SakinaViewModel, back: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenHeader("المزيد", back)
+
+        Panel(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.Videocam, null, tint = p.accent)
+                Text("كاميرا 360", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Chip("فتح", Icons.Rounded.OpenInNew, p.accent, onClick = { go(Screen.CAMERA) })
+            }
+        }
 
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

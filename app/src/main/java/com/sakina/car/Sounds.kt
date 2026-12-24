@@ -29,5 +29,6 @@ object Sounds {
 
     fun dua(ctx: Context) = play(ctx, R.raw.safar_dua)
     fun bell(ctx: Context) = play(ctx, R.raw.bell_120)
+    fun saher(ctx: Context) = play(ctx, R.raw.saher_500)
     fun stopDua() = stop(R.raw.safar_dua)
 }

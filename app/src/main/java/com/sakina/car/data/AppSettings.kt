@@ -35,7 +35,12 @@ data class SettingsData(
     val tripA: Float = 0f, val tripB: Float = 0f, val odoKm: Float = 0f,
     val oilInterval: Int = 4800, val oilLastKm: Float = 0f,
     val gearOilInterval: Int = 40000, val gearOilLastKm: Float = 0f,
-    val driveMode: Int = 1                  // 0 eco, 1 normal, 2 sport
+    val driveMode: Int = 1,                 // 0 eco, 1 normal, 2 sport
+    val carplayPackage: String = "",        // app opened by the "كار بلاي" button
+    val saherOn: Boolean = true,            // Saher camera alerts
+    val saherDist: Int = 500,               // alert distance in meters
+    val saherUrl: String = "",              // optional trusted data source (JSON / CSV)
+    val saherSound: Boolean = true          // play the Saher warning voice
 )
 
 class AppSettings(ctx: Context) {
@@ -82,7 +87,9 @@ class AppSettings(ctx: Context) {
             tripA = sp.getFloat("tripA", 0f), tripB = sp.getFloat("tripB", 0f), odoKm = sp.getFloat("odoKm", 0f),
             oilInterval = sp.getInt("oilInt", d.oilInterval), oilLastKm = sp.getFloat("oilLast", 0f),
             gearOilInterval = sp.getInt("gearInt", d.gearOilInterval), gearOilLastKm = sp.getFloat("gearLast", 0f),
-            driveMode = sp.getInt("driveMode", 1)
+            driveMode = sp.getInt("driveMode", 1),
+            carplayPackage = sp.getString("cpPkg", "") ?: "",
+            saherOn = sp.getBoolean("saherOn", d.saherOn), saherDist = sp.getInt("saherDist", d.saherDist), saherUrl = sp.getString("saherUrl", "") ?: "", saherSound = sp.getBoolean("saherSound", d.saherSound)
         )
     }
 
@@ -102,6 +109,7 @@ class AppSettings(ctx: Context) {
             .putInt("oilInt", s.oilInterval).putFloat("oilLast", s.oilLastKm)
             .putInt("gearInt", s.gearOilInterval).putFloat("gearLast", s.gearOilLastKm)
             .putInt("driveMode", s.driveMode)
+            .putString("cpPkg", s.carplayPackage).putBoolean("saherOn", s.saherOn).putInt("saherDist", s.saherDist).putString("saherUrl", s.saherUrl).putBoolean("saherSound", s.saherSound)
             .apply()
     }
 

@@ -78,7 +78,7 @@ object MediaControl {
         }
     } catch (e: Throwable) { null }
 
-    private fun coverFor(ctx: Context, md: MediaMetadata): android.graphics.Bitmap? {
+    private fun coverFor(ctx: Context, md: MediaMetadata, pkg: String): android.graphics.Bitmap? {
         val uri = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
             .firstNotNullOfOrNull { md.getString(it)?.takeIf { s -> s.isNotBlank() } }
         val title = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
@@ -86,6 +86,7 @@ object MediaControl {
         if (title.isBlank()) return null
         val key = if (uri != null) "u:$uri" else "t:$title|$artist"
         artCache[key]?.let { return it }
+        notifArt(pkg, title)?.let { return it }
         if (artBusy.add(key)) {
             val app = ctx.applicationContext
             artPool.execute {
@@ -98,13 +99,53 @@ object MediaControl {
                 }
             }
         }
-        return null
+        return generated(title, artist)
+    }
+
+    /** The media notification of the playing app usually carries the cover as its large icon (works without internet). */
+    @Suppress("DEPRECATION")
+    private fun notifArt(pkg: String, title: String): android.graphics.Bitmap? = try {
+        val l = MediaListener.inst
+        if (l == null) null else {
+            val n = l.activeNotifications.firstOrNull { it.packageName == pkg && it.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) }
+            val nt = n?.notification
+            val bmp = nt?.extras?.getParcelable<android.graphics.Bitmap>(Notification.EXTRA_LARGE_ICON)
+            if (bmp != null) bmp else {
+                val d = nt?.getLargeIcon()?.loadDrawable(l)
+                if (d == null) null else {
+                    val w = d.intrinsicWidth.coerceAtLeast(2); val h = d.intrinsicHeight.coerceAtLeast(2)
+                    val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                    d.setBounds(0, 0, w, h); d.draw(android.graphics.Canvas(b)); b
+                }
+            }
+        }
+    } catch (e: Throwable) { null }
+
+    private val genCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+    /** Offline placeholder (colored gradient with the first letter) used only while no real cover is available. */
+    private fun generated(title: String, artist: String): android.graphics.Bitmap {
+        val key = "$title|$artist"
+        return genCache.getOrPut(key) {
+            val h = (key.hashCode() and 0x7fffffff) % 360
+            val b = android.graphics.Bitmap.createBitmap(600, 600, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            val pa = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            pa.shader = android.graphics.LinearGradient(0f, 0f, 600f, 600f,
+                android.graphics.Color.HSVToColor(floatArrayOf(h.toFloat(), 0.65f, 0.75f)),
+                android.graphics.Color.HSVToColor(floatArrayOf(((h + 50) % 360).toFloat(), 0.8f, 0.30f)), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, 600f, 600f, pa)
+            pa.shader = null; pa.color = 0x66FFFFFF; pa.textSize = 340f; pa.textAlign = android.graphics.Paint.Align.CENTER
+            c.drawText(title.trim().take(1).uppercase().ifEmpty { "♪" }, 300f, 410f, pa)
+            if (genCache.size > 20) genCache.clear()
+            b
+        }
     }
 
     /** Needs the user to enable Sakina Car under "Notification access". Returns null otherwise. */
     fun current(ctx: Context): Track? = try {
         val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-        val c = msm.getActiveSessions(ComponentName(ctx, MediaListener::class.java)).firstOrNull()
+        val all = msm.getActiveSessions(ComponentName(ctx, MediaListener::class.java))
+        val c = all.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING && it.metadata != null } ?: all.firstOrNull { it.metadata != null } ?: all.firstOrNull()
         val md = c?.metadata
         if (c == null || md == null) null else {
             val st = c.playbackState
@@ -115,14 +156,18 @@ object MediaControl {
                 st?.state == android.media.session.PlaybackState.STATE_PLAYING,
                 md.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "", appName,
                 md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                    ?: coverFor(ctx, md),
+                    ?: coverFor(ctx, md, c.packageName),
                 st?.position ?: 0L, md.getLong(MediaMetadata.METADATA_KEY_DURATION)
             )
         }
     } catch (e: SecurityException) { null } catch (e: Exception) { null }
 }
 
-class MediaListener : NotificationListenerService()
+class MediaListener : NotificationListenerService() {
+    companion object { @Volatile var inst: MediaListener? = null }
+    override fun onListenerConnected() { inst = this }
+    override fun onListenerDisconnected() { if (inst === this) inst = null }
+}
 
 object Launcher {
     private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()

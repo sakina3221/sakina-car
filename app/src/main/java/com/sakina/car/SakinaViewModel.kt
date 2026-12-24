@@ -19,6 +19,8 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
     private val _alert = MutableStateFlow<Alert?>(null)
     val alert: StateFlow<Alert?> = _alert.asStateFlow()
 
+    val saher = com.sakina.car.data.SaherEngine(app, viewModelScope, { settings.flow.value }, { _state.value.speedKmh }) { t, m -> _alert.value = Alert(t, m, Severity.URGENT) }
+
     /** 0 = fine, 1 = belt icon blinks slowly, 2 = blinks fast (and the warning banner shows). */
     private val _beltPhase = MutableStateFlow(0)
     val beltPhase: StateFlow<Int> = _beltPhase.asStateFlow()

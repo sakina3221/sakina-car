@@ -42,7 +42,7 @@ import com.sakina.car.*
 import com.sakina.car.data.*
 import java.time.LocalDateTime
 
-enum class Screen { HOME, GAUGES, STATUS, SETTINGS, MORE, CAMERA, REMINDERS, MUSIC }
+enum class Screen { HOME, GAUGES, STATUS, SETTINGS, MORE, CAMERA, REMINDERS, MUSIC, SAHER }
 
 val HOME_STYLES = listOf(
     "الأساسي" to "السيارة على اليمين والوجهات والموسيقى على اليسار",
@@ -470,10 +470,12 @@ fun Dock(vm: SakinaViewModel, go: (Screen) -> Unit) {
             DockItem("الاتصال", Icons.Rounded.Call, Color(0xFF34C759), Color(0xFF1FA040)) { Launcher.dialer(ctx) }
             DockItem("المساعد", Icons.Rounded.AutoAwesome, Color(0xFF8B5CF6), Color(0xFF6D3BE0)) { Launcher.assistant(ctx) }
             DockItem("العداد", Icons.Rounded.Speed, Color(0xFFFF8A3D), Color(0xFFE5601A)) { go(Screen.GAUGES) }
-            DockItem("الكاميرا", Icons.Rounded.Videocam, Color(0xFF14B8A6), Color(0xFF0E8F82)) { go(Screen.CAMERA) }
+            DockItem("ساهر", Icons.Rounded.CameraAlt, Color(0xFFFF8A3D), Color(0xFFE5601A)) { go(Screen.SAHER) }
             DockItem("حالة السيارة", Icons.Rounded.MonitorHeart, Color(0xFF2DD4A7), Color(0xFF1A9E7C)) { go(Screen.STATUS) }
             DockItem("كار بلاي", Icons.Rounded.PhoneAndroid, Color(0xFF4B5563), Color(0xFF2B3340)) {
-                Launcher.shareDestination(ctx, cfg.homeLabel, cfg.homeAddr)
+                if (cfg.carplayPackage.isNotBlank()) {
+                    if (!Launcher.openPackage(ctx, cfg.carplayPackage)) android.widget.Toast.makeText(ctx, "التطبيق المحدد غير مثبت", android.widget.Toast.LENGTH_SHORT).show()
+                } else Launcher.shareDestination(ctx, cfg.homeLabel, cfg.homeAddr)
             }
             DockItem("المزيد", Icons.Rounded.Apps, Color(0xFF5B6475), Color(0xFF3A4152)) { go(Screen.MORE) }
         }

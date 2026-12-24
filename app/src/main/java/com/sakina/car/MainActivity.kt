@@ -100,8 +100,9 @@ fun SakinaApp(vm: SakinaViewModel) {
                     Screen.STATUS -> StatusScreen(vm, back)
                     Screen.SETTINGS -> SettingsScreen(vm, back)
                     Screen.CAMERA -> CameraScreen(vm, back)
+                    Screen.SAHER -> SaherScreen(vm, back)
                     Screen.MUSIC -> MusicScreen(vm, back)
-                    Screen.MORE, Screen.REMINDERS -> MoreScreen(vm, back)
+                    Screen.MORE, Screen.REMINDERS -> MoreScreen(vm, back) { screen = it }
                 }
             }
 

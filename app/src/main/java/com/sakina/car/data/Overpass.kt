@@ -9,7 +9,7 @@ import java.net.URLEncoder
 object Overpass {
     data class Shop(val name: String, val lat: Double, val lon: Double, val kind: String)
 
-    private fun post(query: String): String? = try {
+    internal fun post(query: String): String? = try {
         val c = URL("https://overpass-api.de/api/interpreter").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 12000
         c.setRequestProperty("User-Agent", "SakinaCar/1.0")

@@ -79,7 +79,7 @@ import java.time.format.DateTimeFormatter
 private const val NIGHT_STYLE = """[{"elementType":"geometry","stylers":[{"color":"#1d2c4d"}]},{"elementType":"labels.text.fill","stylers":[{"color":"#8ec3b9"}]},{"elementType":"labels.text.stroke","stylers":[{"color":"#1a3646"}]},{"featureType":"road","elementType":"geometry","stylers":[{"color":"#304a7d"}]},{"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#98a5be"}]},{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#2c6675"}]},{"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1626"}]},{"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#a0b4d6"}]},{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#023e58"}]}]"""
 
 /** MapTiler raster tiles (needs the key in res/values/maps_key.xml); falls back to the plain OSM server when the key is empty. */
-private fun tileSource(key: String, night: Boolean, satellite: Boolean): org.osmdroid.tileprovider.tilesource.ITileSource {
+internal fun tileSource(key: String, night: Boolean, satellite: Boolean): org.osmdroid.tileprovider.tilesource.ITileSource {
     if (key.isBlank()) return TileSourceFactory.MAPNIK
     val style = if (satellite) "hybrid" else if (night) "streets-v2-dark" else "streets-v2"
     val ext = if (satellite) ".jpg" else ".png"
@@ -540,7 +540,7 @@ private fun RouteCard(loading: Boolean, remM: Double?, remS: Double, eta: String
 
 
 /** Blue circle with a white arrow (like Google Maps), rotated by the driving direction. */
-private fun meIcon(ctx: Context): android.graphics.drawable.Drawable {
+internal fun meIcon(ctx: Context): android.graphics.drawable.Drawable {
     val d = ctx.resources.displayMetrics.density
     val sz = (60 * d).toInt()
     val bmp = android.graphics.Bitmap.createBitmap(sz, sz, android.graphics.Bitmap.Config.ARGB_8888)
