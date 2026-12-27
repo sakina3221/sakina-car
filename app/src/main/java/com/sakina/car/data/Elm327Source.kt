@@ -89,7 +89,7 @@ class Elm327Source(
         send("ATZ"); Thread.sleep(600)
         send("ATE0"); send("ATL0"); send("ATS0"); send("ATH0"); send("ATAT2"); send("ATSP0")
         val vin = readVin()
-        _state.update { it.copy(connected = true, vin = vin) }
+        _state.update { it.copy(connected = true, vin = vin ?: "") }
         extended?.init { cmd -> send(cmd) }
     }
 
@@ -273,17 +273,28 @@ class Elm327Source(
     }
 
     private fun readVin(): String? {
-        val lines = send("0902")
+        repeat(3) {
+            val v = try { parseVin(send("0902")) } catch (_: Throwable) { null }
+            if (v != null) return v
+            Thread.sleep(400)
+        }
+        return null
+    }
+
+    private fun parseVin(lines: List<String>): String? {
         val bytes = ArrayList<Int>()
         for (raw in lines) {
             var l = raw.replace(" ", "").uppercase()
-            if (l.length == 3) continue
+            if (l.isEmpty() || l.contains("NODATA") || l.contains("UNABLE") || l.contains("ERROR") || l.contains("?")) continue
+            val numbered = Regex("^[0-9A-F]:").containsMatchIn(l)
             l = l.replace(Regex("^[0-9A-F]:"), "")
-            l.chunked(2).filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }.forEach { bytes.add(it) }
+            if (!numbered && l.length <= 3) continue            // CAN length line like "014"
+            val hex = l.filter { it in '0'..'9' || it in 'A'..'F' }
+            val body = if (hex.startsWith("4902")) hex.drop(6) else hex   // skip 49 02 NN
+            body.chunked(2).filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }.forEach { bytes.add(it) }
         }
-        val i = bytes.indices.firstOrNull { it + 1 < bytes.size && bytes[it] == 0x49 && bytes[it + 1] == 0x02 } ?: return null
-        val chars = bytes.drop(i + 3).filter { it in 0x30..0x5A }.map { it.toChar() }
-        return chars.joinToString("").takeLast(17).takeIf { it.length == 17 }
+        val chars = bytes.filter { (it in 0x30..0x39) || (it in 0x41..0x5A) }.map { it.toChar() }.joinToString("")
+        return if (chars.length >= 17) chars.take(17) else null
     }
 
     private fun close() {

@@ -20,6 +20,8 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
     val alert: StateFlow<Alert?> = _alert.asStateFlow()
 
     val saher = com.sakina.car.data.SaherEngine(app, viewModelScope, { settings.flow.value }, { _state.value.speedKmh }) { t, m -> _alert.value = Alert(t, m, Severity.URGENT) }
+    val weather = com.sakina.car.data.WeatherWatch(viewModelScope, { settings.flow.value },
+        { saher.loc.value?.let { it.lat to it.lon } ?: Cities.byId(settings.flow.value.cityId).let { it.lat to it.lng } }) { t, m -> _alert.value = Alert(t, m, Severity.URGENT) }
 
     /** 0 = fine, 1 = belt icon blinks slowly, 2 = blinks fast (and the warning banner shows). */
     private val _beltPhase = MutableStateFlow(0)
@@ -77,9 +79,35 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
                 val d = _state.value.speedKmh * dt
                 _trips.value = _trips.value.let { Trips(it.a + d, it.b + d, it.odo + d) }
                 checkMaintenance()
+                burnFuel(1.0)
             }
         }
-        viewModelScope.launch { while (true) { delay(10_000); persistTrips() } }
+        viewModelScope.launch { while (true) { delay(10_000); persistTrips(); if (!fuelReal && fuelEst >= 0 && kotlin.math.abs(settings.flow.value.fuelEst - fuelEst.toFloat()) > 0.2f) update { it.copy(fuelEst = fuelEst.toFloat()) } } }
+    }
+
+    // ---- fuel level: real PID when the car answers, otherwise an estimate from MAF / distance (tank size + last fill set in settings)
+    private var fuelEst = -1.0
+    private var fuelReal = false
+    private fun withFuel(s: VehicleState): VehicleState {
+        if (s.fuelPct != null) { fuelReal = true; fuelEst = s.fuelPct.toDouble(); return s }
+        fuelReal = false
+        if (fuelEst < 0) { val saved = settings.flow.value.fuelEst; if (saved >= 0f) fuelEst = saved.toDouble() }
+        return if (fuelEst < 0) s else s.copy(fuelPct = fuelEst.toInt().coerceIn(0, 100), fuelEstimated = true)
+    }
+    private fun burnFuel(dtSec: Double) {
+        if (fuelReal || fuelEst <= 0) return
+        val s = _state.value
+        val tank = settings.flow.value.tankL.coerceAtLeast(10)
+        val litres = if (s.mafGs != null) (s.mafGs / 14.7 / 745.0) * dtSec               // air flow -> fuel (petrol)
+                     else if (s.speedKmh > 0) s.speedKmh * dtSec / 3600.0 * 8.0 / 100.0 else 0.0   // fallback ~8 L/100km
+        fuelEst = (fuelEst - litres / tank * 100.0).coerceAtLeast(0.0)
+        _state.value = withFuel(s.copy(fuelPct = null))
+    }
+    /** The user says how full the tank is (e.g. 100 after filling up). */
+    fun setFuel(pct: Int) {
+        fuelEst = pct.toDouble().coerceIn(0.0, 100.0)
+        update { it.copy(fuelEst = fuelEst.toFloat()) }
+        _state.value = withFuel(_state.value.copy(fuelPct = if (fuelReal) _state.value.fuelPct else null))
     }
 
     private fun settingsKey(s: SettingsData) = "${s.demoMode}|${s.obdAddress}|${s.isHybrid}|${s.directConnect}"
@@ -95,7 +123,7 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         source = src
         if (src == null) { _state.value = VehicleState(); return }
         src.start(viewModelScope)
-        sourceJob = viewModelScope.launch { src.state.collect { _state.value = it; evaluate(it) } }
+        sourceJob = viewModelScope.launch { src.state.collect { val x = withFuel(it); _state.value = x; evaluate(x) } }
     }
 
     // ---------------- alert logic ----------------
@@ -203,8 +231,6 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         s.coolantC?.let { if (it >= cfg.maxCoolantC) raise("cool", "حرارة المحرك مرتفعة جدًا", "$it درجة. توقّف في مكان آمن وأطفئ المحرك") }
         s.oilC?.let { if (it >= cfg.maxOilC) raise("oil", "حرارة الزيت مرتفعة", "$it درجة. خفّف السرعة وتوقف عند أول فرصة") }
         s.batteryV?.let {
-            if (it < cfg.lowBatteryV && s.rpm > 400) raise("bat", "البطارية ضعيفة", "الجهد ${"%.1f".format(it)} فولت. افحص الدينمو والبطارية", Severity.URGENT, every = 120_000)
-            if (it > 15.2) raise("batHi", "جهد الشحن مرتفع", "الجهد ${"%.1f".format(it)} فولت. افحص نظام الشحن", Severity.URGENT, every = 120_000)
         }
         s.fuelPct?.let { if (it <= cfg.lowFuelPct) raise("fuel", "الوقود قارب على الانتهاء", "المتبقي $it بالمئة", Severity.NORMAL, every = 300_000) }
 

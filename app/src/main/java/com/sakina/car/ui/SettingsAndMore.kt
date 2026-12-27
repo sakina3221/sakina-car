@@ -26,6 +26,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -212,6 +215,18 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
                 Text("تنبيه الوقود عند: ${cfg.lowFuelPct}٪", color = p.text, fontSize = 16.sp)
                 Slider(cfg.lowFuelPct.toFloat(), { v -> vm.update { it.copy(lowFuelPct = v.toInt()) } }, valueRange = 5f..30f,
                     colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent))
+                SectionTitle("البنزين")
+                Text("إذا سيارتك ما ترسل مستوى البنزين، التطبيق يحسبه تقديريًا من استهلاك المحرك.", color = p.textDim, fontSize = 13.sp)
+                Text("سعة الخزان: ${cfg.tankL} لتر", color = p.text, fontSize = 16.sp)
+                Slider(cfg.tankL.toFloat(), { v -> vm.update { it.copy(tankL = v.toInt()) } }, valueRange = 30f..110f,
+                    colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent))
+                Text("مستوى البنزين الحالي (اضبطه بعد التعبئة):", color = p.text, fontSize = 16.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (q in listOf(100, 75, 50, 25, 10)) {
+                        Box(Modifier.clip(RoundedCornerShape(14.dp)).background(p.panelAlt).border(1.dp, p.border, RoundedCornerShape(14.dp))
+                            .clickable { vm.setFuel(q) }.padding(horizontal = 16.dp, vertical = 10.dp)) { Text("$q%", color = p.text, fontSize = 15.sp) }
+                    }
+                }
             }
         }
 
@@ -256,6 +271,44 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
 
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("تحديث التطبيق")
+                val scope = rememberCoroutineScope()
+                var upMsg by remember { mutableStateOf("") }
+                var upInfo by remember { mutableStateOf<com.sakina.car.data.Updater.Info?>(null) }
+                var busyUp by remember { mutableStateOf(false) }
+                Text(upMsg.ifBlank { "تحقق إذا فيه نسخة جديدة ونزّلها وثبّتها من هنا بدون ما تفتح الرابط" }, color = p.textDim, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip(if (busyUp) "جاري العمل…" else "تحقق من التحديث", Icons.Rounded.Refresh, p.accent, onClick = {
+                        if (!busyUp) scope.launch {
+                            busyUp = true; upMsg = "جاري التحقق…"
+                            val i = withContext(Dispatchers.IO) { com.sakina.car.data.Updater.check() }
+                            upInfo = i
+                            upMsg = when {
+                                i == null -> "تعذر الاتصال بـ GitHub. تأكد من الإنترنت."
+                                i.builtMs > com.sakina.car.data.Updater.installedMs(ctx) + 60_000 -> "فيه نسخة جديدة (${"%.0f".format(java.util.Locale.US, i.sizeMb)} ميجا)"
+                                else -> "أنت على آخر نسخة"
+                            }
+                            busyUp = false
+                        }
+                    })
+                    val i = upInfo
+                    if (i != null && i.builtMs > com.sakina.car.data.Updater.installedMs(ctx) + 60_000 && !busyUp)
+                        Chip("نزّل وثبّت", Icons.Rounded.Download, p.good, onClick = {
+                            scope.launch {
+                                busyUp = true; upMsg = "جاري التنزيل 0%"
+                                val f = withContext(Dispatchers.IO) { com.sakina.car.data.Updater.download(ctx, i.url) { pr -> upMsg = "جاري التنزيل $pr%" } }
+                                busyUp = false
+                                if (f == null) upMsg = "فشل التنزيل، حاول مرة ثانية"
+                                else if (!com.sakina.car.data.Updater.install(ctx, f)) upMsg = "اسمح للتطبيق بتثبيت التطبيقات من الشاشة اللي انفتحت، ثم ارجع واضغط «نزّل وثبّت» مرة ثانية"
+                                else upMsg = "افتح شاشة التثبيت واضغط تثبيت"
+                            }
+                        })
+                }
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("كار بلاي")
                 var pick by remember { mutableStateOf(false) }
                 val pm = ctx.packageManager
@@ -271,6 +324,41 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
 
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("الواجهة")
+                SwitchRow("الواجهة الجديدة V2", "شريط جانبي وشاشات الصلاة والقرآن وسيارتي. أطفئه لترجع للواجهة القديمة", cfg.uiV2) { v -> vm.update { it.copy(uiV2 = v) } }
+                SwitchRow("خلفية الرئيسية حسب الوقت والجو", "صباح وظهر وغروب وليل، ومطر وضباب وغبار وعواصف", cfg.dynBg) { v -> vm.update { it.copy(dynBg = v) } }
+                SectionTitle("لوحة السيارة")
+                SwitchRow("إظهار اللوحة في الرئيسية", "تظهر تحت اسم السيارة", cfg.plateOn) { v -> vm.update { it.copy(plateOn = v) } }
+                ChoiceRow("شكل اللوحة", PLATE_SHAPES.mapIndexed { i, n -> n to i.toString() }, cfg.plateShape.toString()) { v -> vm.update { it.copy(plateShape = v.toInt()) } }
+                TextRow("الحروف (3 حروف عربية، والإنجليزي يتحول تلقائياً)", cfg.plateLetters, "مثال: حلى") { v -> vm.update { it.copy(plateLetters = plateCleanLetters(v)) } }
+                TextRow("الأرقام (حتى 4)", cfg.plateDigits, "مثال: 3754") { v -> vm.update { it.copy(plateDigits = plateCleanDigits(v)) } }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PlateView(cfg.plateShape, cfg.plateLetters, cfg.plateDigits, 110.dp) }
+                Text("الحروف المسموحة في اللوحات السعودية: ا ب ح د ر س ص ط ع ق ك ل م ن ه و ى", color = p.textDim, fontSize = 12.sp)
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("شعار السيارة والمساعد")
+                var brandPick by remember { mutableStateOf(false) }
+                var tryIt by remember { mutableStateOf(false) }
+                val bName = com.sakina.car.data.Brands.find(cfg.brand)?.ar ?: if (cfg.brand == "custom") "صورتي الخاصة" else "لم يتم الاختيار"
+                SwitchRow("شاشة الشعار عند التشغيل", "الشعار الحالي: $bName", cfg.splashOn) { v -> vm.update { it.copy(splashOn = v) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("اختيار الشركة", Icons.Rounded.DirectionsCar, p.accent, onClick = { brandPick = true })
+                    if (cfg.brand.isNotBlank()) Chip("جرّب الشاشة", Icons.Rounded.PlayArrow, p.accent, onClick = { tryIt = true })
+                }
+                SwitchRow("المساعد الصوتي التلقائي", "قل «سكينة» أو «مرحبا سكينة» ثم سؤالك، بدون ضغط. يعمل والتطبيق مفتوح", cfg.voiceAlways) { v -> vm.update { it.copy(voiceAlways = v) } }
+                if (brandPick) BrandPickerDialog(cfg.brand, { b -> vm.update { it.copy(brand = b) } }, { brandPick = false; tryIt = true }) { brandPick = false }
+                if (tryIt) androidx.compose.ui.window.Dialog(
+                    onDismissRequest = { tryIt = false },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                ) { BrandSplash(cfg.brand) { tryIt = false } }
+            }
+        }
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("ساهر")
                 SwitchRow("تنبيه الاقتراب من الكاميرا", "تنبيه وصوت قبل الكاميرا بالمسافة المحددة", cfg.saherOn) { v -> vm.update { it.copy(saherOn = v) } }
                 SwitchRow("صوت تحذير ساهر", "يشغّل الصوت مع التنبيه (يقدر يُقفل من شاشة ساهر)", cfg.saherSound) { v -> vm.update { it.copy(saherSound = v) } }
@@ -279,6 +367,7 @@ fun SettingsScreen(vm: SakinaViewModel, back: () -> Unit) {
                 }
                 ChoiceRow("مسافة التنبيه", listOf("300 م" to "300", "500 م" to "500", "800 م" to "800", "1000 م" to "1000"), cfg.saherDist.toString()) { v -> vm.update { it.copy(saherDist = v.toInt()) } }
                 TextRow("رابط مصدر بيانات موثوق (اختياري)", cfg.saherUrl, "ملف JSON أو CSV فيه خط العرض والطول") { v -> vm.update { it.copy(saherUrl = v.trim()) } }
+                SwitchRow("تنبيه الطقس", "أمطار، ضباب أو غبار، رياح قوية في موقعك أو عند وجهتك", cfg.weatherOn) { v -> vm.update { it.copy(weatherOn = v) } }
                 Text("البيانات الافتراضية من OpenStreetMap. إذا عندك مصدر موثوق ضع رابطه هنا ويُدمج معها عند التحديث.", color = p.textDim, fontSize = 12.sp)
             }
         }
@@ -373,6 +462,23 @@ fun MoreScreen(vm: SakinaViewModel, back: () -> Unit, go: (Screen) -> Unit = {})
                 Icon(Icons.Rounded.Videocam, null, tint = p.accent)
                 Text("كاميرا 360", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Chip("فتح", Icons.Rounded.OpenInNew, p.accent, onClick = { go(Screen.CAMERA) })
+            }
+        }
+        Panel(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.NightsStay, null, tint = p.accent)
+                Column(Modifier.weight(1f)) {
+                    Text("السفر الطويل", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("12 خلفية هادئة لسفر الليل، ومعلومات مهمة بس", color = p.textDim, fontSize = 13.sp)
+                }
+                Chip("فتح", Icons.Rounded.OpenInNew, p.accent, onClick = { go(Screen.LONGTRIP) })
+            }
+        }
+        Panel(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.Radio, null, tint = p.accent)
+                Text("الراديو", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Chip("فتح", Icons.Rounded.OpenInNew, p.accent, onClick = { go(Screen.RADIO) })
             }
         }
 

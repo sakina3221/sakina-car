@@ -4,9 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#0B0E14" android:pathData="M0,0h108v108h-108z" />
-    <path
-        android:fillColor="#4C8DFF"
-        android:pathData="M28,62 L34,46 Q36,42 41,42 L67,42 Q72,42 74,46 L80,62 L80,72 Q80,74 78,74 L74,74 Q72,74 72,72 L72,70 L36,70 L36,72 Q36,74 34,74 L30,74 Q28,74 28,72 Z M39,48 L35,60 L73,60 L69,48 Z" />
-    <path android:fillColor="#0B0E14" android:pathData="M37,64 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M65,64 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path android:fillColor="#0E1320" android:pathData="M24,0 h60 a24,24 0 0 1 24,24 v60 a24,24 0 0 1 -24,24 h-60 a24,24 0 0 1 -24,-24 v-60 a24,24 0 0 1 24,-24z" />
+    <path android:strokeColor="#F5A623" android:strokeWidth="5.5" android:strokeLineCap="round" android:pathData="M28.7,81.8 A35.85,35.85 0 1 1 79.3,81.8" />
+    <path android:fillColor="#232C42" android:pathData="M40.1,83.5 L51.5,45.1 L56.5,45.1 L67.9,83.5 Z" />
+    <path android:fillColor="#F2F2F2" android:pathData="M53.5,78.5 h1 l0.3,4.6 h-1.6z M53.6,67 h0.9 l0.3,4.2 h-1.5z M53.7,57.4 h0.7 l0.2,3.4 h-1.1z" />
 </vector>

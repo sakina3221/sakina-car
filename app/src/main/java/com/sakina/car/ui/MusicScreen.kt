@@ -204,7 +204,10 @@ private fun ColumnScope.PlayerFull(track: MediaControl.Track?, bt: String?, back
     LaunchedEffect(Unit) { while (true) { tick = SystemClock.elapsedRealtime(); delay(250) } }
     val pos = track?.let { if (it.playing) it.posMs + (tick - it.stamp).coerceAtLeast(0) else it.posMs } ?: 0L
     val dur = track?.durMs ?: 0L
-    val art = track?.art
+    // a cover is ALWAYS shown: real art if we have it, otherwise a generated one
+    val art = remember(track?.art, track?.title, track?.artist, track?.app) {
+        track?.art ?: MediaControl.placeholder((track?.title ?: "").ifBlank { track?.app ?: "" }, track?.artist ?: "")
+    }
     val playing = track?.playing == true
     var fav by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }

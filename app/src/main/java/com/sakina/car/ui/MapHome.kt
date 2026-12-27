@@ -113,6 +113,7 @@ fun MapHome(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalD
     var shops by remember { mutableStateOf<List<Overpass.Shop>>(emptyList()) }
     var here by remember { mutableStateOf<LL?>(null) }
     var dest by remember { mutableStateOf<LL?>(null) }
+    LaunchedEffect(dest) { vm.weather.dest = dest?.let { it.lat to it.lng } }
     var bearing by remember { mutableStateOf(0f) }
     var tilt by remember { mutableStateOf(0f) }
     var q by remember { mutableStateOf("") }

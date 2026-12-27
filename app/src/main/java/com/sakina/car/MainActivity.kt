@@ -80,6 +80,7 @@ fun SakinaApp(vm: SakinaViewModel) {
     val alert by vm.alert.collectAsState()
     val s by vm.state.collectAsState()
     var screen by remember { mutableStateOf(Screen.HOME) }
+    var splash by remember { mutableStateOf(true) }
 
     // settings are locked while the car is moving
     LaunchedEffect(s.speedKmh) { if (screen == Screen.SETTINGS && s.speedKmh > 5) screen = Screen.HOME }
@@ -92,21 +93,32 @@ fun SakinaApp(vm: SakinaViewModel) {
                 .background(Brush.verticalGradient(listOf(palette.bg, palette.bg)))
                 .statusBarsPadding()
         ) {
-            Crossfade(screen, label = "screen") { sc ->
+            val body: @Composable (Screen) -> Unit = { sc ->
                 val back = { screen = Screen.HOME }
+                val goTo: (Screen) -> Unit = { screen = it }
                 when (sc) {
-                    Screen.HOME -> HomeScreen(vm) { screen = it }
+                    Screen.HOME -> if (cfg.uiV2) HomeV2(vm, goTo) else HomeScreen(vm, goTo)
                     Screen.GAUGES -> GaugesScreen(vm, back)
                     Screen.STATUS -> StatusScreen(vm, back)
                     Screen.SETTINGS -> SettingsScreen(vm, back)
                     Screen.CAMERA -> CameraScreen(vm, back)
                     Screen.SAHER -> SaherScreen(vm, back)
+                    Screen.RADIO -> RadioScreen(back)
                     Screen.MUSIC -> MusicScreen(vm, back)
-                    Screen.MORE, Screen.REMINDERS -> MoreScreen(vm, back) { screen = it }
+                    Screen.MORE, Screen.REMINDERS -> MoreScreen(vm, back, goTo)
+                    Screen.MAP -> MapHome(vm, s, cfg, vm.now.value, Modifier.fillMaxSize().padding(horizontal = 14.dp).padding(bottom = 10.dp))
+                    Screen.PRAYER -> PrayerScreenV2(vm)
+                    Screen.QURAN -> QuranScreen(vm)
+                    Screen.MYCAR -> MyCarScreen(vm, goTo)
+                    Screen.LONGTRIP -> LongTripScreen(vm, back)
                 }
             }
+            if (cfg.uiV2) ShellV2(vm, screen, { screen = it }) { Crossfade(screen, label = "screen") { sc -> body(sc) } }
+            else Crossfade(screen, label = "screen") { sc -> body(sc) }
 
             ModeTransition(modeEvent, mode, target.accent)
+
+            HandsFreeVoice(vm) { screen = it }
 
             // alert banner at the top (like the red overheat banner in the design)
             LaunchedEffect(alert) { if (alert != null) { delay(12_000); vm.dismissAlert() } }
@@ -118,6 +130,8 @@ fun SakinaApp(vm: SakinaViewModel) {
                 val a = alert
                 if (a != null) AlertBanner(a.title, a.message, a.severity) { vm.dismissAlert() }
             }
+
+            if (splash && cfg.splashOn && cfg.brand.isNotBlank()) BrandSplash(cfg.brand) { splash = false }
         }
     }
 }

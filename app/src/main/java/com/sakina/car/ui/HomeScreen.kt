@@ -42,7 +42,7 @@ import com.sakina.car.*
 import com.sakina.car.data.*
 import java.time.LocalDateTime
 
-enum class Screen { HOME, GAUGES, STATUS, SETTINGS, MORE, CAMERA, REMINDERS, MUSIC, SAHER }
+enum class Screen { HOME, GAUGES, STATUS, SETTINGS, MORE, CAMERA, REMINDERS, MUSIC, SAHER, RADIO, MAP, PRAYER, QURAN, MYCAR, LONGTRIP }
 
 val HOME_STYLES = listOf(
     "الأساسي" to "السيارة على اليمين والوجهات والموسيقى على اليسار",
@@ -62,16 +62,17 @@ fun HomeScreen(vm: SakinaViewModel, go: (Screen) -> Unit) {
     val now by vm.now.collectAsState()
     val trips by vm.trips.collectAsState()
     var picker by remember { mutableStateOf(false) }
+    var voice by remember { mutableStateOf(false) }
     val style = cfg.homeStyle.coerceIn(0, HOME_STYLES.lastIndex)
 
     if (style == 6) {
         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            TopBar(vm, s, cfg, now, { picker = true }) { go(Screen.SETTINGS) }
+            TopBar(vm, s, cfg, now, { picker = true }, { voice = true }) { go(Screen.SETTINGS) }
             MapHome(vm, s, cfg, now, Modifier.weight(1f).fillMaxWidth())
             Dock(vm, go)
         }
     } else Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TopBar(vm, s, cfg, now, { picker = true }) { go(Screen.SETTINGS) }
+        TopBar(vm, s, cfg, now, { picker = true }, { voice = true }) { go(Screen.SETTINGS) }
         when (style) {
             1 -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CarCard(vm, s, cfg, trips.a, Modifier.weight(2f).fillMaxHeight(), go)
@@ -125,6 +126,7 @@ fun HomeScreen(vm: SakinaViewModel, go: (Screen) -> Unit) {
         Dock(vm, go)
     }
 
+    if (voice) VoiceDialog(vm, go) { voice = false }
     if (picker) HomeStylePicker(style, { i -> vm.update { c -> c.copy(homeStyle = i) }; picker = false }) { picker = false }
 }
 
@@ -155,7 +157,7 @@ fun HomeStylePicker(selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit)
 // ------------------------------------------------------------ top bar
 
 @Composable
-fun TopBar(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDateTime, onStyles: () -> Unit, onSettings: () -> Unit) {
+fun TopBar(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDateTime, onStyles: () -> Unit, onVoice: () -> Unit, onSettings: () -> Unit) {
     val p = LocalPalette.current
     val next = remember(now.minute, cfg.cityId) { vm.nextPrayer(cfg.cityId) }
     val ctx = LocalContext.current
@@ -188,6 +190,10 @@ fun TopBar(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, now: LocalDa
         Spacer(Modifier.weight(1f))
         Box(
             Modifier.size(44.dp).clip(RoundedCornerShape(50)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(50))
+                .clickable { onVoice() }, contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Mic, null, tint = p.accent) }
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(50)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(50))
                 .clickable { onSettings() }, contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.Settings, null, tint = p.textDim) }
     }
@@ -212,6 +218,8 @@ fun CarCard(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, trip: Doubl
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(cfg.carName, color = p.text, fontSize = if (compact) 24.sp else 32.sp, fontWeight = FontWeight.Bold)
+                    if (cfg.plateOn && !tiny && (cfg.plateLetters.isNotBlank() || cfg.plateDigits.isNotBlank()))
+                        PlateView(cfg.plateShape, cfg.plateLetters, cfg.plateDigits, if (compact) 34.dp else 46.dp, Modifier.padding(vertical = 4.dp))
                     Text(if (s.connected) "البيانات مباشرة من السيارة" else "بانتظار الاتصال بقطعة OBD", color = p.textDim, fontSize = 13.sp)
                 }
                 val bad = s.milOn || s.dtcs.isNotEmpty()
@@ -230,7 +238,11 @@ fun CarCard(vm: SakinaViewModel, s: VehicleState, cfg: SettingsData, trip: Doubl
 
             // photo / seatbelts
             Box(Modifier.weight(1f).fillMaxWidth().heightIn(min = 90.dp), contentAlignment = Alignment.Center) {
-                CarPhoto(cfg.photoUri) { vm.update { c -> c.copy(photoUri = it) } }
+                if (cfg.dynBg) {
+                    val (hr, sk) = rememberSceneState(vm)
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))) { DynamicScene(hr, sk, Modifier.fillMaxSize(), car = true) }
+                    Text(skyName(hr, sk), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
+                } else Icon(Icons.Rounded.DirectionsCar, null, tint = p.accent, modifier = Modifier.size(72.dp))
                 SpeedSign(s.speedKmh, if (cfg.speedLimit > 0) cfg.speedLimit else 120, Modifier.align(Alignment.TopEnd).padding(10.dp), if (compact) 76.dp else 100.dp)
                 s.seats?.let { SeatRow(it, beltPhase, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) }
                 s.hybrid?.let { HybridCard(it, Modifier.align(Alignment.TopStart).padding(10.dp)) }

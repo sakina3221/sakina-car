@@ -123,6 +123,8 @@ object MediaControl {
 
     private val genCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
     /** Offline placeholder (colored gradient with the first letter) used only while no real cover is available. */
+    fun placeholder(title: String, artist: String = ""): android.graphics.Bitmap = generated(title.ifBlank { "♪" }, artist)
+
     private fun generated(title: String, artist: String): android.graphics.Bitmap {
         val key = "$title|$artist"
         return genCache.getOrPut(key) {
@@ -156,7 +158,11 @@ object MediaControl {
                 st?.state == android.media.session.PlaybackState.STATE_PLAYING,
                 md.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "", appName,
                 md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                    ?: coverFor(ctx, md, c.packageName),
+                    ?: coverFor(ctx, md, c.packageName)
+                    ?: generated(
+                        (md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: "").ifBlank { appName.ifBlank { "♪" } },
+                        md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+                    ),
                 st?.position ?: 0L, md.getLong(MediaMetadata.METADATA_KEY_DURATION)
             )
         }

@@ -294,7 +294,7 @@ fun GaugesScreen(vm: SakinaViewModel, back: () -> Unit) {
         sp = speedLF, rp = rpmLF, speed = s.speedKmh, rpm = s.rpm, fuel = fuel, cool = cool,
         over = overLimit, fuelColor = fuelColor, coolColor = coolColor, ring = if (overLimit) p.bad else p.accent2,
         ambient = s.ambientC, clock = clockText, tripKm = trips.a, tripTime = tripTimeText,
-        gear = if (s.speedKmh < 2) "P" else "D",
+        gear = if (s.speedKmh < 2) "P" else "D", connected = s.connected,
         l100 = s.mafGs?.let { if (s.speedKmh >= 5) it * 0.3309 / s.speedKmh * 100.0 else null }
     )
 

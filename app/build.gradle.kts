@@ -16,6 +16,16 @@ android {
         versionName = "1.0"
     }
 
+    // Fixed debug key: every build is signed with the same key, so a new APK can be installed over the old one (in-app update).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

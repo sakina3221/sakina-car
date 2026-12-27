@@ -3,6 +3,7 @@ package com.sakina.car.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -36,10 +37,10 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** Names shown in the style picker. Index = SettingsData.gaugeStyle. 0..2 live in Cluster.kt, 3..12 are drawn here. */
+/** Names shown in the style picker. Index = SettingsData.gaugeStyle. 0..2 live in Cluster.kt, 3..14 are drawn here. */
 val GAUGE_STYLE_NAMES = listOf(
     "كلاسيك", "نيون", "رياضي",
-    "حلقات", "رقمي", "نصف دائرة", "HUD", "إشعاع", "متداخل", "تناظري", "سباق", "توهج", "ثلاثي", "تويوتا"
+    "حلقات", "رقمي", "نصف دائرة", "HUD", "إشعاع", "متداخل", "تناظري", "سباق", "توهج", "ثلاثي", "تويوتا", "كلاستر"
 )
 
 /** Everything a gauge style needs. [sp] / [rp] are smoothed 0..1 values (speed 0..260 km/h, rpm 0..8000), read inside draw blocks. */
@@ -48,7 +49,8 @@ class GaugeData(
     val speed: Int, val rpm: Int, val fuel: Int?, val cool: Int?,
     val over: Boolean, val fuelColor: Color, val coolColor: Color, val ring: Color,
     val ambient: Int? = null, val clock: String = "", val tripKm: Double = 0.0, val tripTime: String = "00:00",
-    val gear: String = "P", val l100: Double? = null
+    val gear: String = "P", val l100: Double? = null,
+    val connected: Boolean = true
 ) {
     val fuelF: Float get() = ((fuel ?: 0) / 100f).coerceIn(0f, 1f)
     val coolF: Float get() = (((cool ?: 50) - 50) / 70f).coerceIn(0f, 1f)
@@ -144,6 +146,7 @@ fun ExtraGauge(style: Int, g: GaugeData, msg: @Composable (Modifier, Boolean) ->
         10 -> RaceStyle(g, msg)
         11 -> GlowStyle(g, msg)
         13 -> ToyotaStyle(g, msg)
+        14 -> PhotoCluster(g)
         else -> TripleStyle(g, msg)
     }
 }
@@ -660,3 +663,175 @@ private fun ToyotaStyle(g: GaugeData, msg: @Composable (Modifier, Boolean) -> Un
         msg(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).width(mw * 0.24f).height(mh * 0.27f), true)
     }
 }
+
+
+// ------------------------------------------------------------------ 14: twin-dial cluster (drawn from the reference photo)
+
+private val CL_BLUE = Color(0xFF1F5BFF)
+private val CL_BLUE_HI = Color(0xFF8CC4FF)
+private val CL_RED = Color(0xFFFF2A2A)
+private val CL_GREEN = Color(0xFF39E05A)
+private val CL_ORANGE = Color(0xFFFF8A1F)
+
+private fun DrawScope.clDial(c: Offset, r: Float, frac: Float, n: Int, labelOf: (Int) -> String, redFrom: Float, lsz: Float) {
+    val f = frac.coerceIn(0f, 1f)
+    // chrome bezel + dark face with a blue glow at the rim
+    drawCircle(Brush.linearGradient(listOf(Color(0xFF5B6573), Color(0xFF12161C), Color(0xFF444C58)), Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r)), r * 1.07f, c)
+    drawCircle(Brush.radialGradient(0f to Color(0xFF05070C), 0.6f to Color(0xFF03050A), 0.9f to Color(0xFF0A1A4A), 1f to Color(0xFF1C44C8), center = Offset(c.x, c.y - r * 0.2f), radius = r * 1.1f), r * 1.03f, c)
+    // rim band: dim full ring + lit part up to the needle
+    val br = r * 0.95f; val bw = r * 0.07f
+    val btl = Offset(c.x - br, c.y - br); val bsz = Size(br * 2, br * 2)
+    drawArc(Color(0xFF0D2263), 135f, 270f, false, btl, bsz, style = Stroke(bw))
+    if (f > 0.002f) {
+        drawArc(CL_BLUE.copy(alpha = 0.30f), 135f, 270f * f, false, btl, bsz, style = Stroke(bw * 2.6f))
+        drawArc(Color(0xFF3B7BFF), 135f, 270f * f, false, btl, bsz, style = Stroke(bw))
+    }
+    if (redFrom < 1f) {
+        val rr = r * 0.995f
+        drawArc(CL_RED, 135f + 270f * redFrom, 270f * (1f - redFrom), false, Offset(c.x - rr, c.y - rr), Size(rr * 2, rr * 2), style = Stroke(bw * 0.5f))
+    }
+    // ticks and numbers
+    for (i in 0..n) {
+        val fr = i / n.toFloat()
+        val a = 135f + 270f * fr
+        val red = redFrom < 1f && fr >= redFrom - 0.001f
+        drawLine(if (red) CL_RED else Color.White, pt(c, a, r * 0.84f), pt(c, a, r * 0.915f), r * 0.016f)
+        if (i < n) for (k in 1 until 4) {
+            val fr2 = (i + k / 4f) / n
+            val a2 = 135f + 270f * fr2
+            drawLine((if (redFrom < 1f && fr2 >= redFrom) CL_RED else Color.White).copy(alpha = 0.55f), pt(c, a2, r * 0.875f), pt(c, a2, r * 0.915f), r * 0.007f)
+        }
+        val lp = pt(c, a, r * 0.70f)
+        text(labelOf(i), lp.x, lp.y + lsz * 0.35f, lsz, if (red) CL_RED else Color.White.copy(alpha = 0.95f))
+    }
+    // tapered needle with glow (inner end stays clear of the info boxes)
+    val na = Math.toRadians((135f + 270f * f).toDouble())
+    val ux = kotlin.math.cos(na).toFloat(); val uy = kotlin.math.sin(na).toFloat(); val nx = -uy; val ny = ux
+    val r0 = r * 0.74f; val r1 = r * 0.945f; val w0 = r * 0.024f; val w1 = r * 0.006f
+    val glow = Path().apply {
+        moveTo(c.x + ux * r0 + nx * w0 * 2.2f, c.y + uy * r0 + ny * w0 * 2.2f); lineTo(c.x + ux * r1 + nx * w1 * 3f, c.y + uy * r1 + ny * w1 * 3f)
+        lineTo(c.x + ux * r1 - nx * w1 * 3f, c.y + uy * r1 - ny * w1 * 3f); lineTo(c.x + ux * r0 - nx * w0 * 2.2f, c.y + uy * r0 - ny * w0 * 2.2f); close()
+    }
+    drawPath(glow, CL_BLUE_HI.copy(alpha = 0.25f))
+    val nd = Path().apply {
+        moveTo(c.x + ux * r0 + nx * w0, c.y + uy * r0 + ny * w0); lineTo(c.x + ux * r1 + nx * w1, c.y + uy * r1 + ny * w1)
+        lineTo(c.x + ux * r1 - nx * w1, c.y + uy * r1 - ny * w1); lineTo(c.x + ux * r0 - nx * w0, c.y + uy * r0 - ny * w0); close()
+    }
+    drawPath(nd, Color.White)
+    // glass gloss
+    drawOval(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.Transparent), startY = c.y - r * 0.96f, endY = c.y - r * 0.04f),
+        Offset(c.x - r * 0.78f, c.y - r * 0.96f), Size(r * 1.56f, r * 0.92f))
+}
+
+@Composable
+private fun PhotoCluster(g: GaugeData) {
+    // start-up sweep (needles run to the end and back once)
+    val sweep = remember { androidx.compose.animation.core.Animatable(0f) }
+    var sweeping by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        sweep.animateTo(1f, androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        sweep.animateTo(0f, androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        sweeping = false
+    }
+    // demo values (shown automatically when the car is not connected; pause/resume with the button)
+    var demoOn by remember { mutableStateOf(!g.connected) }
+    val tState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(demoOn) {
+        if (demoOn) {
+            var last = androidx.compose.runtime.withFrameNanos { it }
+            while (true) {
+                val now = androidx.compose.runtime.withFrameNanos { it }
+                tState.floatValue += ((now - last) / 1_000_000_000f).coerceAtMost(0.1f); last = now
+            }
+        }
+    }
+    val avg = remember(g.tripKm, g.tripTime) {
+        val pr = g.tripTime.split(":"); val h = (pr.getOrNull(0)?.toIntOrNull() ?: 0) + (pr.getOrNull(1)?.toIntOrNull() ?: 0) / 60.0
+        if (h > 0.01) (g.tripKm / h).toInt() else 0
+    }
+
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val W = size.width; val H = size.height
+            val r = minOf(H * 0.39f, W * 0.185f)
+            val cy = H * 0.53f
+            val cl = Offset(W * 0.215f, cy); val cr = Offset(W * 0.785f, cy)
+            val t = tState.floatValue
+
+            var rpmF = g.rp()
+            var spdF = (g.sp() * 260f / 240f).coerceIn(0f, 1f)
+            var spdKmh = g.speed
+            if (sweeping) { rpmF = sweep.value; spdF = sweep.value; spdKmh = (spdF * 240f).toInt() }
+            else if (demoOn) {
+                val k = 0.5f + 0.5f * kotlin.math.sin(t * 0.55f)
+                spdF = (k * 0.62f).coerceIn(0f, 1f); rpmF = (0.14f + 0.50f * (0.5f + 0.5f * kotlin.math.sin(t * 1.3f)) * (0.4f + k * 0.6f)).coerceIn(0f, 1f)
+                spdKmh = (spdF * 240f).toInt()
+            }
+            val dim = Color.White.copy(alpha = 0.6f)
+            val L = android.graphics.Paint.Align.LEFT; val Rt = android.graphics.Paint.Align.RIGHT
+            val demoNow = demoOn && !sweeping
+
+            // ---------- left: tachometer 0..8 (x1000), red 7..8
+            clDial(cl, r, rpmF, 8, { it.toString() }, 7f / 8f, r * 0.105f)
+            text("x1000 r/min", cl.x, cl.y - r * 0.30f + r * 0.02f, r * 0.05f, dim)
+            text("ECO", cl.x, cl.y - r * 0.10f + r * 0.04f, r * 0.12f, Color.White, bold = true)
+            drawRoundRect(Color.White.copy(alpha = 0.65f), Offset(cl.x - r * 0.24f, cl.y - r * 0.03f), Size(r * 0.48f, r * 0.025f), CornerRadius(r * 0.012f))
+            val tx = cl.x - r * 0.34f; val tw = r * 0.60f; val ty = cl.y + r * 0.52f
+            text("C", tx - r * 0.05f, ty + r * 0.05f, r * 0.055f, dim, align = Rt)
+            drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(tx, ty), Size(tw, r * 0.03f), CornerRadius(r * 0.015f))
+            val coolF = if (demoNow) 0.45f else g.coolF
+            drawRoundRect(g.coolColor, Offset(tx, ty), Size(tw * coolF, r * 0.03f), CornerRadius(r * 0.015f))
+            text("H", tx + tw + r * 0.05f, ty + r * 0.05f, r * 0.055f, dim, align = L)
+            val rangeKm = if (demoNow) 349 else g.fuel?.let { it * 545 / 100 }
+            text(rangeKm?.let { "$it km" } ?: "-- km", cl.x, ty + r * 0.17f + r * 0.03f, r * 0.095f, Color.White, bold = true)
+
+            // ---------- right: speedometer 0..240
+            clDial(cr, r, spdF, 12, { (it * 20).toString() }, 1f, r * 0.095f)
+            text("km/h", cr.x, cr.y - r * 0.50f + r * 0.02f, r * 0.05f, dim)
+            text("TRIP A", cr.x, cr.y - r * 0.34f + r * 0.03f, r * 0.085f, Color.White, bold = true)
+            val bw2 = r * 0.74f; val bx = cr.x - bw2 / 2; val bh = r * 0.215f
+            val rows = listOf(Triple("المسافة", "%.1f".format(g.tripKm), "km"), Triple("معدل السرعة", avg.toString(), "km/h"))
+            for ((i, row) in rows.withIndex()) {
+                val y = cr.y - r * 0.27f + i * (bh + r * 0.045f)
+                drawRoundRect(Color(0xFF070B14), Offset(bx, y), Size(bw2, bh), CornerRadius(r * 0.03f))
+                drawRoundRect(CL_BLUE_HI.copy(alpha = 0.35f), Offset(bx, y), Size(bw2, bh), CornerRadius(r * 0.03f), style = Stroke(r * 0.005f))
+                text(row.first, bx + bw2 - r * 0.04f, y + bh * 0.36f + r * 0.02f, r * 0.058f, Color.White.copy(alpha = 0.85f), align = Rt)
+                text(row.third, bx + bw2 - r * 0.04f, y + bh * 0.86f, r * 0.06f, dim, align = Rt)
+                text(row.second, bx + bw2 - r * 0.04f - r * 0.012f - row.third.length * r * 0.034f, y + bh * 0.86f, r * 0.10f, Color.White, bold = true, align = Rt)
+            }
+            val fuelPct = if (demoNow) 18 else g.fuel
+            val low = (fuelPct ?: 100) < 15
+            val fy = cr.y + r * 0.40f
+            val oc = if (low) CL_ORANGE else Color.White.copy(alpha = 0.5f)
+            drawRoundRect(oc, Offset(cr.x - r * 0.36f, fy - r * 0.07f), Size(r * 0.065f, r * 0.085f), CornerRadius(r * 0.01f))
+            text(if (low) "تزود بوقود" else "الوقود", cr.x + r * 0.08f, fy + r * 0.05f, r * 0.07f, if (low) CL_ORANGE else Color.White.copy(alpha = 0.85f), bold = true)
+            if (!low) text("${fuelPct ?: "--"}%", cr.x - r * 0.10f, fy + r * 0.05f, r * 0.07f, Color.White, bold = true, align = Rt)
+            val sx = cr.x - r * 0.30f; val sw = r * 0.60f; val sy = cr.y + r * 0.52f
+            text("E", sx - r * 0.05f, sy + r * 0.05f, r * 0.055f, dim); text("F", sx + sw + r * 0.05f, sy + r * 0.05f, r * 0.055f, dim)
+            val lit = kotlin.math.ceil(((fuelPct ?: 0) / 100f).coerceIn(0f, 1f) * 5f).toInt()
+            for (i in 0 until 5) drawRoundRect(if (i < lit) (if (low) CL_ORANGE else CL_BLUE_HI) else Color.White.copy(alpha = 0.2f), Offset(sx + i * sw / 5f, sy), Size(sw / 5f - r * 0.012f, r * 0.032f), CornerRadius(r * 0.008f))
+
+            // ---------- centre screen
+            val mx = W / 2
+            text(g.ambient?.let { "$it°C" } ?: "23°C", mx - r * 0.52f, H * 0.115f + r * 0.04f, r * 0.11f, Color.White)
+            text(g.clock.ifBlank { "--:--" }, mx + r * 0.52f, H * 0.115f + r * 0.04f, r * 0.11f, Color.White)
+            drawCircle(CL_GREEN, r * 0.028f, Offset(mx - r * 0.06f, H * 0.10f)); drawCircle(CL_GREEN, r * 0.028f, Offset(mx - r * 0.02f, H * 0.10f))
+            drawCircle(Color.White.copy(alpha = 0.5f), r * 0.032f, Offset(mx + r * 0.06f, H * 0.10f))
+            text(spdKmh.toString(), mx, H * 0.36f + r * 0.14f, r * 0.42f, if (g.over) CL_RED else Color.White, bold = true)
+            text("km/h", mx, H * 0.405f + r * 0.02f, r * 0.07f, dim)
+            drawLine(CL_BLUE_HI.copy(alpha = 0.5f), Offset(mx - r * 0.30f, H * 0.43f), Offset(mx + r * 0.30f, H * 0.43f), r * 0.008f)
+            text(if (spdKmh < 2) "P" else "D", mx, H * 0.50f + r * 0.055f, r * 0.16f, Color.White, bold = true)
+            drawLine(Color.White.copy(alpha = 0.22f), Offset(mx - r * 0.18f, H * 0.62f), Offset(mx - r * 0.07f, H * 0.54f), r * 0.01f)
+            drawLine(Color.White.copy(alpha = 0.22f), Offset(mx + r * 0.18f, H * 0.62f), Offset(mx + r * 0.07f, H * 0.54f), r * 0.01f)
+        }
+        // pause / resume the demo values
+        androidx.compose.material3.Text(
+            if (demoOn) "⏸ تجربة" else "▶ تجربة",
+            color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .clickable { demoOn = !demoOn }.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
+    }
+}
+

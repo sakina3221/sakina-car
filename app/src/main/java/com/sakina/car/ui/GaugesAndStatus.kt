@@ -96,7 +96,18 @@ fun StatusScreen(vm: SakinaViewModel, back: () -> Unit) {
                         Text("OBDII", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(if (s.connected) "متصل" else "غير متصل", color = if (s.connected) p.good else p.bad, fontSize = 14.sp)
-                    s.vin?.let { Text("رقم الهيكل: $it", color = p.textDim, fontSize = 13.sp) }
+                    Text(
+                        "رقم الهيكل: " + when { !s.connected -> "—"; s.vin == null -> "جاري القراءة…"; s.vin.isBlank() -> "غير متوفر في هذه السيارة"; else -> s.vin },
+                        color = p.textDim, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                    )
+                    run {
+                        val cfgNow by vm.settings.flow.collectAsState()
+                        val maker = com.sakina.car.data.VinDecoder.maker(s.vin) ?: com.sakina.car.data.Brands.find(cfgNow.brand)?.ar
+                        var model = cfgNow.carName
+                        if (maker != null) model = model.removePrefix(maker).trim()
+                        Text("الشركة المصنعة: " + (maker ?: "—"), color = p.textDim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("اسم السيارة: " + model.ifBlank { "—" }, color = p.textDim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }

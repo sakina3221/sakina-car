@@ -234,7 +234,7 @@ fun SaherScreen(vm: SakinaViewModel, back: () -> Unit) {
                 Panel(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("مصدر البيانات", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("${cams.size} نقطة محفوظة • OpenStreetMap (بيانات يضيفها المجتمع، قد تكون ناقصة) + مصدرك الموثوق إن حددته في الإعدادات + نقاطك.", color = p.textDim, fontSize = 12.sp)
+                        Text("${cams.size} نقطة محفوظة • OpenStreetMap + بلاغات سائقين من MapAtlas (CC BY 4.0) + مصدرك إن حددته + نقاطك. التغطية جزئية: الكاميرات المتنقلة وكثير من الثابتة غير موجودة، فأضف أي كاميرا تعرفها بزر «أضف هنا».", color = p.textDim, fontSize = 12.sp)
                         Text(if (updated > 0) "آخر تحديث: " + SimpleDateFormat("d/M/yyyy h:mm a", Locale("ar")).format(Date(updated)) else "لم يتم التحديث بعد", color = p.textDim, fontSize = 12.sp)
                         if (status.isNotBlank()) Text(status, color = p.textDim, fontSize = 12.sp)
                     }
@@ -261,7 +261,7 @@ fun SaherScreen(vm: SakinaViewModel, back: () -> Unit) {
     }
 }
 
-private fun srcLabel(c: Cam) = when (c.src) { "osm" -> "OpenStreetMap"; "url" -> "مصدرك الموثوق"; else -> "أضفتها أنت" } + (if (c.name.isNotBlank() && c.src != "user") " • ${c.name}" else "")
+private fun srcLabel(c: Cam) = when (c.src) { "osm" -> "OpenStreetMap"; "url" -> "بلاغات سائقين / مصدرك"; else -> "أضفتها أنت" } + (if (c.name.isNotBlank() && c.src != "user") " • ${c.name}" else "")
 
 @Composable
 private fun SaherBtn(icon: ImageVector, on: Boolean, onClick: () -> Unit) {

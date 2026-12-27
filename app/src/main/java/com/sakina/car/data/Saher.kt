@@ -58,6 +58,9 @@ object SaherData {
         } catch (_: Throwable) { null }
     }
 
+    /** Built-in extra source: driver-reported cameras for Saudi Arabia (MapAtlas, CC BY 4.0). */
+    const val ATLAS_SA = "https://mapatlas.eu/data/camera-index/SA.geojson"
+
     /** The user's own trusted source: GeoJSON, a JSON array [{lat,lon,limit,name}] or CSV lines "lat,lon[,limit[,name]]". */
     fun fetchUrl(url: String): List<Cam>? {
         val txt = try {
@@ -179,7 +182,7 @@ class SaherEngine(
         val c = cfg()
         val week = 7L * 24 * 3600 * 1000
         val needOsm = me != null && (force || osmAt == 0L || System.currentTimeMillis() - osmAt > week || SaherGeo.dist(me.lat, me.lon, osmLat, osmLon) > 12000)
-        val needUrl = c.saherUrl.isNotBlank() && (force || System.currentTimeMillis() - urlAt > 24L * 3600 * 1000)
+        val needUrl = (force || System.currentTimeMillis() - urlAt > 24L * 3600 * 1000)
         if (!needOsm && !needUrl) return
         if (_busy.value) return
         _busy.value = true
@@ -195,12 +198,15 @@ class SaherEngine(
                 }
             }
             if (needUrl) {
-                val r = SaherData.fetchUrl(c.saherUrl)
-                if (r == null) msg += "تعذر قراءة المصدر الذي حددته. "
-                else {
-                    url = r; urlAt = System.currentTimeMillis()
-                    try { f("saher_url.json").writeText(JSONObject().put("t", urlAt).put("c", SaherData.toJson(r)).toString()) } catch (_: Throwable) {}
-                    msg += "تم تحديث ${r.size} نقطة من مصدرك. "
+                val a = SaherData.fetchUrl(SaherData.ATLAS_SA)
+                val u = if (c.saherUrl.isNotBlank()) SaherData.fetchUrl(c.saherUrl) else null
+                if (a == null) msg += "تعذر تحميل بلاغات السائقين (تحقق من الإنترنت). "
+                else msg += "تم تحديث ${a.size} نقطة من بلاغات السائقين. "
+                if (c.saherUrl.isNotBlank()) msg += if (u == null) "تعذر قراءة المصدر الذي حددته. " else "تم تحديث ${u.size} نقطة من مصدرك. "
+                val all = (a ?: emptyList()) + (u ?: emptyList())
+                if (all.isNotEmpty()) {
+                    url = all.mapIndexed { i, x -> x.copy(id = "url$i") }; urlAt = System.currentTimeMillis()
+                    try { f("saher_url.json").writeText(JSONObject().put("t", urlAt).put("c", SaherData.toJson(url)).toString()) } catch (_: Throwable) {}
                 }
             }
         }

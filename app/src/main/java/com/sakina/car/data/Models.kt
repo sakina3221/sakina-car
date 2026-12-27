@@ -63,6 +63,7 @@ data class VehicleState(
     val batteryV: Double? = null,
     val ecuV: Double? = null,
     val fuelPct: Int? = null,
+    val fuelEstimated: Boolean = false,   // true when the car has no fuel-level PID and the app estimates it
     val loadPct: Int? = null,
     val throttlePct: Int? = null,
     val mapKpa: Int? = null,              // intake manifold pressure ("air pressure")
