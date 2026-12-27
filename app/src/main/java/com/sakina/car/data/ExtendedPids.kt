@@ -29,11 +29,12 @@ data class ExtendedData(
     val hybrid: HybridInfo? = null,
     val oilC: Int? = null,
     val gearOilC: Int? = null,
-    val fuelPct: Int? = null
+    val fuelPct: Int? = null,
+    val tiresPsi: List<Float?>? = null
 ) {
     fun applyTo(s: VehicleState) = s.copy(
         gear = gear ?: s.gear, gearNumber = gearNumber ?: s.gearNumber, driveMode = driveMode ?: s.driveMode,
         cruise = cruise ?: s.cruise, lane = lane ?: s.lane, seats = seats ?: s.seats, hybrid = hybrid ?: s.hybrid,
-        oilC = oilC ?: s.oilC, gearOilC = gearOilC ?: s.gearOilC, fuelPct = fuelPct ?: s.fuelPct
+        oilC = oilC ?: s.oilC, gearOilC = gearOilC ?: s.gearOilC, fuelPct = fuelPct ?: s.fuelPct, tiresPsi = tiresPsi ?: s.tiresPsi
     )
 }

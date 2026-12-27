@@ -103,6 +103,12 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         fuelEst = (fuelEst - litres / tank * 100.0).coerceAtLeast(0.0)
         _state.value = withFuel(s.copy(fuelPct = null))
     }
+    /** Manual tyre pressure entry (psi) for cars that do not report it. index: 0 FL, 1 FR, 2 RL, 3 RR */
+    fun setTire(i: Int, psi: Float) {
+        val cur = settings.flow.value.tireManual.split(",").map { it.trim().toFloatOrNull() }.let { if (it.size == 4) it else List(4) { null } }.toMutableList()
+        cur[i] = psi.coerceIn(0f, 80f)
+        update { it.copy(tireManual = cur.joinToString(",") { x -> x?.toString() ?: "" }) }
+    }
     /** The user says how full the tank is (e.g. 100 after filling up). */
     fun setFuel(pct: Int) {
         fuelEst = pct.toDouble().coerceIn(0.0, 100.0)
@@ -231,6 +237,11 @@ class SakinaViewModel(app: Application) : AndroidViewModel(app) {
         s.coolantC?.let { if (it >= cfg.maxCoolantC) raise("cool", "حرارة المحرك مرتفعة جدًا", "$it درجة. توقّف في مكان آمن وأطفئ المحرك") }
         s.oilC?.let { if (it >= cfg.maxOilC) raise("oil", "حرارة الزيت مرتفعة", "$it درجة. خفّف السرعة وتوقف عند أول فرصة") }
         s.batteryV?.let {
+        }
+        run {
+            val names = listOf("الكفر الأمامي الأيسر", "الكفر الأمامي الأيمن", "الكفر الخلفي الأيسر", "الكفر الخلفي الأيمن")
+            val tp: List<Float?>? = s.tiresPsi ?: cfg.tireManual.split(",").map { it.trim().toFloatOrNull() }.takeIf { it.size == 4 }
+            tp?.forEachIndexed { i, v -> if (v != null && v > 0f && v < cfg.tireMinPsi) raise("tire$i", "ضغط ${names[i]} منخفض", "${"%.0f".format(v)} PSI، والحد الأدنى ${cfg.tireMinPsi}", Severity.URGENT, every = 600_000) }
         }
         s.fuelPct?.let { if (it <= cfg.lowFuelPct) raise("fuel", "الوقود قارب على الانتهاء", "المتبقي $it بالمئة", Severity.NORMAL, every = 300_000) }
 

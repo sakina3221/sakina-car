@@ -113,6 +113,8 @@ fun StatusScreen(vm: SakinaViewModel, back: () -> Unit) {
             }
         }
 
+        TirePanel(vm, s)
+
         // live readings
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

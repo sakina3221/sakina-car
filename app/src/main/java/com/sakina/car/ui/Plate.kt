@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -32,7 +33,7 @@ val PLATE_LETTERS = linkedMapOf(
     'ا' to 'A', 'ب' to 'B', 'ح' to 'J', 'د' to 'D', 'ر' to 'R', 'س' to 'S', 'ص' to 'X', 'ط' to 'T', 'ع' to 'E',
     'ق' to 'G', 'ك' to 'K', 'ل' to 'L', 'م' to 'Z', 'ن' to 'N', 'ه' to 'H', 'و' to 'U', 'ى' to 'V'
 )
-val PLATE_SHAPES = listOf("عادية (4 خانات)", "طويلة · نخلة وسيفين", "طويلة · أسود", "طويلة · بدون شعار")
+val PLATE_SHAPES = listOf("مربعة (الأمامية/الخلفية 335×155)", "طويلة (520×110)", "طويلة · مميزة سوداء")
 
 fun plateCleanLetters(s: String): String = s.map { c -> when (c) { 'أ', 'إ', 'آ' -> 'ا'; 'ي' -> 'ى'; 'ة' -> 'ه'; else -> PLATE_LETTERS.entries.firstOrNull { it.value == c.uppercaseChar() }?.key ?: c } }
     .filter { it in PLATE_LETTERS }.take(3).joinToString("")
@@ -54,67 +55,61 @@ private fun Emblem(color: Color, modifier: Modifier) {
     }
 }
 
+/** The centre band of a Saudi plate (since 2014): emblem, «السعودية», KSA, and the class symbol (white band + circle = private car). */
 @Composable
-private fun KsaStrip(h: Dp, fs: TextUnit) {
+private fun KsaStrip(h: Dp, ink: Color, modifier: Modifier) {
     Column(
-        Modifier.fillMaxHeight().width(h * 0.30f).padding(vertical = h * 0.04f),
+        modifier.fillMaxHeight().padding(vertical = h * 0.035f),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        Emblem(Color.Black, Modifier.size(h * 0.20f))
-        Text("السعودية", color = Color.Black, fontSize = fs * 0.42f, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text("K\nS\nA", color = Color.Black, fontSize = fs * 0.5f, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = fs * 0.55f)
-        Box(Modifier.size(h * 0.08f).clip(CircleShape).background(Color.Black))
+        Emblem(ink, Modifier.size(h * 0.24f))
+        Text("السعودية", color = ink, fontSize = (h.value * 0.105f).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text("KSA", color = ink, fontSize = (h.value * 0.115f).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, letterSpacing = 1.sp)
+        Box(Modifier.size(h * 0.085f).clip(CircleShape).background(ink))
     }
 }
 
-/** A Saudi licence plate drawn on screen. [height] is the plate height. */
+/**
+ * A Saudi licence plate drawn on screen, laid out like the real 2014+ plate: digits on the left, letters on the right,
+ * the emblem / KSA band in the middle, Arabic on the top line and the Latin translation under it.
+ * [height] is the plate height.
+ */
 @Composable
 fun PlateView(shape: Int, letters: String, digits: String, height: Dp, modifier: Modifier = Modifier) {
     val L = plateCleanLetters(letters); val D = plateCleanDigits(digits)
     val arL = L.toList().joinToString(" ")
     val laL = L.map { PLATE_LETTERS[it] ?: ' ' }.reversed().joinToString(" ")
     val arD = arDigits(D); val laD = D
-    val fs = (height.value * if (shape == 0) 0.30f else 0.30f).sp
-    val black = Color(0xFF111111)
+    val dark = shape == 2
+    val bg = if (dark) Color(0xFF101114) else Color(0xFFFFFFFF)
+    val ink = if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)
+    val frame = if (dark) Color(0xFFD9D9D9) else Color(0xFF111111)
+    val sq = shape == 0
+    val w = if (sq) height * 2.16f else height * 4.73f
+    val fs = (height.value * if (sq) 0.31f else 0.36f).sp
+    val corner = height * 0.085f
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        if (shape == 0) {
+        Box(modifier.height(height).width(w).clip(RoundedCornerShape(corner)).background(frame).padding(height * 0.022f)) {
             Row(
-                modifier.height(height).width(height * 1.95f).clip(RoundedCornerShape(height * 0.07f)).background(Color.White)
-                    .border(height * 0.03f, black, RoundedCornerShape(height * 0.07f)).padding(height * 0.035f)
-            ) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        Cell(arD, fs * 1.25f, Modifier.weight(1f), rtl = false); PlateLine(height, true)
-                        Cell(arL, fs * 1.25f, Modifier.weight(1f), rtl = true)
-                    }
-                    PlateLine(height, false)
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        Cell(laD, fs * 1.25f, Modifier.weight(1f), rtl = false); PlateLine(height, true)
-                        Cell(laL, fs * 1.25f, Modifier.weight(1f), rtl = false)
-                    }
-                }
-                PlateLine(height, true)
-                KsaStrip(height, fs * 1.1f)
-            }
-        } else {
-            val ink = if (shape == 2) black else black
-            Row(
-                modifier.height(height).width(height * 4.3f).clip(RoundedCornerShape(height * 0.08f)).background(Color.White)
-                    .border(height * 0.03f, black, RoundedCornerShape(height * 0.08f)).padding(height * 0.03f),
+                Modifier.fillMaxSize().clip(RoundedCornerShape(corner * 0.75f))
+                    .background(Brush.verticalGradient(listOf(bg, if (dark) Color(0xFF17181C) else Color(0xFFF1F1EE)))).border(height * 0.012f, frame, RoundedCornerShape(corner * 0.75f)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1.25f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
-                    Text(arD, color = ink, fontSize = fs * 1.15f, fontWeight = FontWeight.Black, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, letterSpacing = 3.sp)
-                    Text(laD, color = ink, fontSize = fs * 1.15f, fontWeight = FontWeight.Black, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, letterSpacing = 3.sp)
+                // digits (left): Arabic on top, Latin below
+                Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = height * 0.03f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(arD, color = ink, fontSize = fs * 1.12f, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false, letterSpacing = if (sq) 2.sp else 5.sp)
+                    Text(laD, color = ink, fontSize = fs * 1.12f, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false, letterSpacing = if (sq) 2.sp else 5.sp)
                 }
-                if (shape != 3) Emblem(if (shape == 1) Color(0xFF1B7A2B) else black, Modifier.weight(0.7f).fillMaxHeight().padding(vertical = height * 0.06f))
-                else Spacer(Modifier.weight(0.3f))
-                Column(Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceEvenly) {
-                    Text(arL, color = ink, fontSize = fs * 1.15f, fontWeight = FontWeight.Black, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    Text(laL, color = ink, fontSize = fs * 1.15f, fontWeight = FontWeight.Black, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, letterSpacing = 2.sp)
+                Box(Modifier.fillMaxHeight().width(height * 0.014f).background(frame))
+                KsaStrip(height, ink, Modifier.width(height * if (sq) 0.58f else 0.50f))
+                Box(Modifier.fillMaxHeight().width(height * 0.014f).background(frame))
+                // letters (right): Arabic reads right-to-left, the Latin translation is printed left-to-right
+                Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = height * 0.03f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Text(arL, color = ink, fontSize = fs * 1.12f, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                    }
+                    Text(laL, color = ink, fontSize = fs * 1.12f, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false, letterSpacing = 2.sp)
                 }
-                Box(Modifier.fillMaxHeight().width(height * 0.03f).background(black))
-                KsaStrip(height, fs)
             }
         }
     }

@@ -31,6 +31,7 @@ data class SettingsData(
     val maxOilC: Int = 130,
     val lowBatteryV: Double = 11.8,
     val lowFuelPct: Int = 12,
+    val tireMinPsi: Int = 30, val tireBar: Boolean = false, val tireManual: String = "",
     val tankL: Int = 60, val fuelEst: Float = -1f,   // fuel estimate for cars that do not report the tank level
     // trips + maintenance (distances in km)
     val tripA: Float = 0f, val tripB: Float = 0f, val odoKm: Float = 0f,
@@ -98,7 +99,7 @@ class AppSettings(ctx: Context) {
             maxCoolantC = sp.getInt("maxCool", d.maxCoolantC),
             maxOilC = sp.getInt("maxOil", d.maxOilC),
             lowBatteryV = sp.getFloat("lowBat", d.lowBatteryV.toFloat()).toDouble(),
-            lowFuelPct = sp.getInt("lowFuel", d.lowFuelPct), tankL = sp.getInt("tankL", d.tankL), fuelEst = sp.getFloat("fuelEst", d.fuelEst),
+            lowFuelPct = sp.getInt("lowFuel", d.lowFuelPct), tankL = sp.getInt("tankL", d.tankL), tireMinPsi = sp.getInt("tireMin", d.tireMinPsi), tireBar = sp.getBoolean("tireBar", d.tireBar), tireManual = sp.getString("tireMan", "") ?: "", fuelEst = sp.getFloat("fuelEst", d.fuelEst),
             tripA = sp.getFloat("tripA", 0f), tripB = sp.getFloat("tripB", 0f), odoKm = sp.getFloat("odoKm", 0f),
             oilInterval = sp.getInt("oilInt", d.oilInterval), oilLastKm = sp.getFloat("oilLast", 0f),
             gearOilInterval = sp.getInt("gearInt", d.gearOilInterval), gearOilLastKm = sp.getFloat("gearLast", 0f),
@@ -124,7 +125,7 @@ class AppSettings(ctx: Context) {
             .putString("reminders", encodeReminders(s.reminders))
             .putInt("odoBase", s.odoBase).putBoolean("hybrid", s.isHybrid)
             .putInt("maxCool", s.maxCoolantC).putInt("maxOil", s.maxOilC)
-            .putFloat("lowBat", s.lowBatteryV.toFloat()).putInt("lowFuel", s.lowFuelPct).putInt("tankL", s.tankL).putFloat("fuelEst", s.fuelEst)
+            .putFloat("lowBat", s.lowBatteryV.toFloat()).putInt("lowFuel", s.lowFuelPct).putInt("tankL", s.tankL).putInt("tireMin", s.tireMinPsi).putBoolean("tireBar", s.tireBar).putString("tireMan", s.tireManual).putFloat("fuelEst", s.fuelEst)
             .putFloat("tripA", s.tripA).putFloat("tripB", s.tripB).putFloat("odoKm", s.odoKm)
             .putInt("oilInt", s.oilInterval).putFloat("oilLast", s.oilLastKm)
             .putInt("gearInt", s.gearOilInterval).putFloat("gearLast", s.gearOilLastKm)

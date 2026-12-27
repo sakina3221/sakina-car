@@ -21,6 +21,12 @@ import java.util.UUID
 /** What the Settings screen shows about the connection attempt. */
 object ObdStatus { val text = MutableStateFlow("") }
 
+/** Tyre-pressure probe: asks the car's other computers (read-only requests) and shows the raw answers on screen. */
+object TpmsProbe {
+    val result = MutableStateFlow("")
+    @Volatile var request = false
+}
+
 /**
  * Reads the car through a Bluetooth ELM327 OBD-II adapter (classic SPP profile).
  *
@@ -48,6 +54,7 @@ class Elm327Source(
     private var output: OutputStream? = null
     private val io = Mutex()
     private var lastDtcScan = 0L
+    private var lastVinTry = 0L
     private var wantRescan = false
 
     override fun start(scope: CoroutineScope) {
@@ -88,7 +95,8 @@ class Elm327Source(
         if (address.startsWith("wifi:")) openWifi() else openBluetooth()
         send("ATZ"); Thread.sleep(600)
         send("ATE0"); send("ATL0"); send("ATS0"); send("ATH0"); send("ATAT2"); send("ATSP0")
-        val vin = readVin()
+        val saved = ctx.getSharedPreferences("sakina_vin", Context.MODE_PRIVATE).getString("vin_$address", null)
+        val vin = readVin()?.also { ctx.getSharedPreferences("sakina_vin", Context.MODE_PRIVATE).edit().putString("vin_$address", it).apply() } ?: saved
         _state.update { it.copy(connected = true, vin = vin ?: "") }
         extended?.init { cmd -> send(cmd) }
     }
@@ -167,6 +175,20 @@ class Elm327Source(
                     wantRescan = false; lastDtcScan = now
                     val mil = readMil(); val d = readDtcs(mil)
                     u { it.copy(milOn = mil, dtcs = d) }
+                }
+            },
+            {
+                if (TpmsProbe.request) { TpmsProbe.request = false; runTpmsProbe() }
+            },
+            {
+                // the car did not give the VIN at connect time (ECU asleep / busy): keep trying every 20 s, never erase a good one
+                val now = System.currentTimeMillis()
+                if (_state.value.vin.isNullOrBlank() && now - lastVinTry > 20_000) {
+                    lastVinTry = now
+                    readVin()?.let { v ->
+                        ctx.getSharedPreferences("sakina_vin", Context.MODE_PRIVATE).edit().putString("vin_$address", v).apply()
+                        u { it.copy(vin = v) }
+                    }
                 }
             },
             { extended?.read { cmd -> send(cmd) }?.let { x -> u { x.applyTo(it) } } }
@@ -273,7 +295,7 @@ class Elm327Source(
     }
 
     private fun readVin(): String? {
-        repeat(3) {
+        repeat(4) {
             val v = try { parseVin(send("0902")) } catch (_: Throwable) { null }
             if (v != null) return v
             Thread.sleep(400)
@@ -295,6 +317,34 @@ class Elm327Source(
         }
         val chars = bytes.filter { (it in 0x30..0x39) || (it in 0x41..0x5A) }.map { it.toChar() }.joinToString("")
         return if (chars.length >= 17) chars.take(17) else null
+    }
+
+    /**
+     * Read-only probe (services 21/22 = "read data") of the modules that usually hold tyre pressure. Nothing is written to the car.
+     * The decoded numbers differ per make, so the raw answers are shown for us to decode for your model.
+     */
+    private fun runTpmsProbe() {
+        val out = StringBuilder()
+        val heads = listOf("7A0", "750", "7B0", "7C0", "7E2", "7E4", "7D0", "7E0")
+        val reqs = listOf("22C00B", "2100", "2101", "2121", "22F190")
+        var any = false
+        TpmsProbe.result.value = "جارٍ الفحص… خلّ السيارة واقفة (حوالي نصف دقيقة)"
+        try {
+            for (h in heads) {
+                send("ATSH$h")
+                for (r in reqs) {
+                    val lines = try { send(r) } catch (e: Throwable) { listOf("ERR") }
+                    val ok = lines.filter { l ->
+                        val u = l.replace(" ", "").uppercase()
+                        (u.startsWith("61") || u.startsWith("62") || u.contains(":")) && !u.contains("NODATA") && !u.contains("UNABLE") && !u.contains("ERROR") && !u.contains("?")
+                    }
+                    if (ok.isNotEmpty()) { any = true; out.append("$h $r → ${ok.joinToString(" | ")}\n") }
+                }
+            }
+        } finally {
+            runCatching { send("ATSH7DF") }
+        }
+        TpmsProbe.result.value = if (any) "ردّت هذي الوحدات (صوّر الشاشة وابعثها لي):\n$out" else "ما ردّت أي وحدة. غالباً هذي السيارة ما تعطي ضغط الكفرات عبر جهاز OBD."
     }
 
     private fun close() {

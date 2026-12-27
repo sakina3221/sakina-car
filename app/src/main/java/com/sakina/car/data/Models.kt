@@ -86,7 +86,8 @@ data class VehicleState(
     val cruise: CruiseInfo? = null,
     val lane: LaneInfo? = null,
     val seats: Map<Seat, SeatInfo>? = null,
-    val hybrid: HybridInfo? = null
+    val hybrid: HybridInfo? = null,
+    val tiresPsi: List<Float?>? = null    // front-left, front-right, rear-left, rear-right (psi), when the car reports them
 )
 
 fun Int.superscript(): String {
