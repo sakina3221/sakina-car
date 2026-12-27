@@ -96,8 +96,9 @@ fun StatusScreen(vm: SakinaViewModel, back: () -> Unit) {
                         Text("OBDII", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(if (s.connected) "متصل" else "غير متصل", color = if (s.connected) p.good else p.bad, fontSize = 14.sp)
+                    val vinNow = s.vin
                     Text(
-                        "رقم الهيكل: " + when { !s.connected -> "—"; s.vin == null -> "جاري القراءة…"; s.vin.isBlank() -> "غير متوفر في هذه السيارة"; else -> s.vin },
+                        "رقم الهيكل: " + when { !s.connected -> "—"; vinNow == null -> "جاري القراءة…"; vinNow.isBlank() -> "غير متوفر في هذه السيارة"; else -> vinNow },
                         color = p.textDim, fontSize = 14.sp, fontWeight = FontWeight.Medium
                     )
                     run {
